@@ -32,6 +32,32 @@ class ProviderCase(unittest.TestCase):
 
 
 class Regression(ProviderCase):
+    def test_versioned_native_reversed_replace(self):
+        directory = self.home / "memories"
+        directory.mkdir(exist_ok=True)
+        old = "User prefers paper notebooks"
+        new = "User prefers digital notebooks"
+        (directory / "USER.md").write_text(new, encoding="utf-8")
+        self.p.on_memory_write(
+            "replace", "user", new, {"previous_content": old, "scope_version": "a"}
+        )
+        self.p.on_memory_write("add", "user", old, {"scope_version": "z"})
+        self.assertEqual([row["text"] for row in self.items()], [new])
+        self.assertFalse(self.p.prefetch("paper"))
+
+    def test_versioned_native_delayed_remove_after_readd(self):
+        directory = self.home / "memories"
+        directory.mkdir(exist_ok=True)
+        text = "Cobalt writing desk"
+        (directory / "MEMORY.md").write_text(
+            "Another entry\n§\n" + text, encoding="utf-8"
+        )
+        self.p.on_memory_write("add", "memory", text, {"scope_version": "z"})
+        self.p.on_memory_write(
+            "remove", "memory", "", {"previous_content": text, "scope_version": "a"}
+        )
+        self.assertEqual([row["text"] for row in self.items()], [text])
+
     def test_project_mapping(self):
         self.open(agent_workspace="hermes", cwd=self.home / "alpha")
         alpha = self.p.scope
