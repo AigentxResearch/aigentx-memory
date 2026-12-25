@@ -14,8 +14,6 @@ Suppose an editor switches from a light theme to a dark one. Save both changes u
 
 ## Try it
 
-This preview is in private testing. Installation requires authenticated access to `AigentxResearch/aigentx-memory`.
-
 Requires a Hermes installation with `hermes_sdk.memory`, `Plugin.memory` and SQLite FTS5. Review the source before installing. The last command selects this plugin instead of your current external provider in the selected profile.
 
 ```sh
