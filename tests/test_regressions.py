@@ -52,6 +52,42 @@ class Regression(ProviderCase):
         self.assertFalse(self.items())
         self.assertNotEqual(self.p.scope, "global")
 
+    def test_direct_path_scope_normalization(self):
+        real = self.home / "real"
+        real.mkdir()
+        link = self.home / "link"
+        try:
+            link.symlink_to(real, target_is_directory=True)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"symlink unavailable: {exc}")
+        self.open(agent_workspace=str(real))
+        self.save("Path scope note")
+        self.open(agent_workspace=str(link))
+        self.assertEqual(len(self.items()), 1)
+        self.open(agent_workspace=str(real) + "/")
+        self.assertEqual(len(self.items()), 1)
+        self.open(agent_workspace="hermes", cwd=link)
+        self.assertEqual(len(self.items()), 1)
+
+    def test_delayed_memory_write_uses_captured_turn(self):
+        self.open(agent_workspace="first")
+        self.p.on_turn_start(1, "Do not save this")
+        blocked = contextvars.copy_context()
+        self.p.on_turn_start(2, "I prefer prepared fixtures")
+        blocked.run(
+            self.p.on_memory_write, "add", "memory", "Delayed blocked mirror note"
+        )
+        self.assertFalse(self.items())
+        self.p.on_turn_start(3, "I prefer prepared fixtures")
+        allowed = contextvars.copy_context()
+        self.p.on_turn_start(4, "Do not save this")
+        allowed.run(
+            self.p.on_memory_write, "add", "memory", "Delayed allowed mirror note"
+        )
+        self.assertEqual(
+            [r["text"] for r in self.items()], ["Delayed allowed mirror note"]
+        )
+
     def test_real_workspace_precedes_cwd(self):
         self.open(agent_workspace="team", cwd=self.home / "x")
         self.save("stable named workspace")

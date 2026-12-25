@@ -373,14 +373,26 @@ def _contains_secret(text: str) -> bool:
     )
 
 
+def _scope_identity(identity):
+    if identity is None:
+        return None
+    text = str(identity)
+    path = Path(text).expanduser()
+    if path.is_absolute() or text[:1] in (".", "~") or "/" in text or "\\" in text:
+        return os.path.normcase(os.path.realpath(os.fspath(path)))
+    return text
+
+
 def _scope(workspace=None, cwd=None, project=None):
     # Hermes 1.1.1 supplies a constant sentinel, not a project identifier.
     # Keep the historical sentinel bucket reachable when there is no cwd.
     identity = workspace
     if not workspace or workspace == "hermes":
-        identity = project or workspace
+        identity = _scope_identity(project) if project else workspace
         if cwd:
             identity = os.path.normcase(os.path.realpath(os.fspath(cwd)))
+    elif identity:
+        identity = _scope_identity(identity)
     if not identity:
         return "global"
     return "project:" + hashlib.sha256(str(identity).encode()).hexdigest()[:24]
@@ -1241,14 +1253,19 @@ class AigentxMemoryProvider(MemoryProvider):
             if self.mode != "smart" or self._agent_context != "primary":
                 return
             meta = metadata if isinstance(metadata, dict) else {}
+            turn = self._turn_context.get() or self._turn
+            if turn.binding is not self._binding:
+                return
             previous = meta.get("previous_content")
             if action in ("remove", "replace"):
                 gone = previous or (content if action == "remove" else "")
                 if gone:
                     self._deactivate_by_text(str(gone), target)
-            if action in ("add", "replace") and content and not self._turn.blocked:
+            if action in ("add", "replace") and content and not turn.blocked:
                 kind = "user_profile" if target == "user" else "memory_note"
-                result = self._add_fact(content, kind=kind, source="builtin", trust=0.9)
+                result = self._add_fact(
+                    content, kind=kind, source="builtin", trust=0.9, turn=turn
+                )
                 if "error" in result:
                     logger.info("Aigentx mirror skipped: %s", result["error"])
         except Exception:
