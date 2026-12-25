@@ -1258,9 +1258,17 @@ class AigentxMemoryProvider(MemoryProvider):
         # Runs inside initialize's BEGIN IMMEDIATE transaction. Only rows
         # that are already active builtin mirrors are touched, and only
         # when the other native target demonstrably still holds the text.
+        # Legacy rows have no second origin; rows already reconciled by an
+        # earlier candidate may carry one. In both cases, if the primary
+        # origin is positively confirmed absent (its native file could be
+        # read and does not hold the text) while the other origin still
+        # demonstrably holds it, provenance moves to that sole remaining
+        # origin instead of keeping a stale primary. Missing/unreadable/
+        # linked files are unknown (None) and stay conservative: the
+        # second origin is recorded without dropping the primary.
         rows = db.execute(
-            "SELECT id,kind,text FROM facts WHERE active=1 AND source='builtin' "
-            "AND other_builtin_kind IS NULL AND kind IN ('user_profile','memory_note')"
+            "SELECT id,kind,other_builtin_kind,text FROM facts WHERE active=1 "
+            "AND source='builtin' AND kind IN ('user_profile','memory_note')"
         ).fetchall()
         if not rows:
             return
@@ -1272,13 +1280,25 @@ class AigentxMemoryProvider(MemoryProvider):
             "user_profile": ("memory", "memory_note"),
             "memory_note": ("user", "user_profile"),
         }
-        for fid, kind, text in rows:
-            other_target, other_kind = kinds[kind]
+        targets = {"user_profile": "user", "memory_note": "memory"}
+        for fid, kind, other_kind, text in rows:
+            other_target, expected_other = kinds[kind]
+            if other_kind is not None and other_kind != expected_other:
+                continue
+            stripped = (text or "").strip()
             other_entries = entries[other_target]
-            if other_entries is not None and (text or "").strip() in other_entries:
+            if other_entries is None or stripped not in other_entries:
+                continue
+            primary_entries = entries[targets[kind]]
+            if primary_entries is not None and stripped not in primary_entries:
+                db.execute(
+                    "UPDATE facts SET kind=?,other_builtin_kind=NULL WHERE id=?",
+                    (other_kind or expected_other, fid),
+                )
+            elif other_kind is None:
                 db.execute(
                     "UPDATE facts SET other_builtin_kind=? WHERE id=?",
-                    (other_kind, fid),
+                    (expected_other, fid),
                 )
 
     def _deactivate_by_text(self, text, target):

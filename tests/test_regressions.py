@@ -94,6 +94,79 @@ class Regression(ProviderCase):
         self.p.on_memory_write("remove", "user", text)
         self.assertFalse(self.items())
 
+    def test_legacy_primary_absent_swaps_to_remaining_origin(self):
+        # Base state left by a manual-mode removal (#5): a stale primary
+        # mirror whose primary native entry is gone, while the other
+        # target still holds the text. On upgrade the provenance must move
+        # to the remaining origin, so removing it retires the mirror.
+        text = "User prefers Cobalt pens"
+        for primary, remaining_target, remaining_kind in (
+            ("user", "memory", "memory_note"),
+            ("memory", "user", "user_profile"),
+        ):
+            with self.subTest(primary=primary):
+                directory = self.home / "memories"
+                directory.mkdir(exist_ok=True)
+                (directory / "USER.md").write_text(
+                    text if remaining_target == "user" else "Unrelated entry",
+                    encoding="utf-8",
+                )
+                (directory / "MEMORY.md").write_text(
+                    text if remaining_target == "memory" else "Unrelated entry",
+                    encoding="utf-8",
+                )
+                self.p.on_memory_write("add", primary, text)
+                with self.p._conn as db:
+                    db.execute(
+                        "UPDATE facts SET other_builtin_kind=NULL WHERE active=1"
+                    )
+                self.open()  # candidate reopen must swap stale primary
+                self.assertEqual(
+                    [(r["text"], r["kind"]) for r in self.items()],
+                    [(text, remaining_kind)],
+                )
+                self.p.on_memory_write("remove", remaining_target, text)
+                self.assertFalse(self.items())
+                self.assertFalse(self.p.prefetch("Cobalt pens"))
+
+    def test_legacy_primary_absent_already_dual_swaps(self):
+        # A row already reconciled by an earlier candidate (second origin
+        # recorded, stale primary kept) must also collapse to the sole
+        # demonstrable origin on the next open.
+        text = "User prefers Cobalt pens"
+        directory = self.home / "memories"
+        directory.mkdir(exist_ok=True)
+        (directory / "USER.md").write_text("Unrelated entry", encoding="utf-8")
+        (directory / "MEMORY.md").write_text(text, encoding="utf-8")
+        self.p.on_memory_write("add", "user", text)
+        with self.p._conn as db:
+            db.execute(
+                "UPDATE facts SET other_builtin_kind='memory_note' WHERE active=1"
+            )
+        self.open()
+        self.assertEqual(
+            [(r["text"], r["kind"]) for r in self.items()], [(text, "memory_note")]
+        )
+        self.p.on_memory_write("remove", "memory", text)
+        self.assertFalse(self.items())
+
+    def test_legacy_primary_unknown_keeps_primary(self):
+        # Primary file missing/unreadable is unknown, not positively
+        # absent: keep the primary and record the second origin, so
+        # removing the second target falls back to the primary mirror.
+        text = "User prefers Cobalt pens"
+        directory = self.home / "memories"
+        directory.mkdir(exist_ok=True)
+        (directory / "MEMORY.md").write_text(text, encoding="utf-8")
+        self.p.on_memory_write("add", "user", text)
+        with self.p._conn as db:
+            db.execute("UPDATE facts SET other_builtin_kind=NULL WHERE active=1")
+        self.open()
+        self.p.on_memory_write("remove", "memory", text)
+        self.assertEqual(
+            [(r["text"], r["kind"]) for r in self.items()], [(text, "user_profile")]
+        )
+
     def test_project_mapping(self):
         self.open(agent_workspace="hermes", cwd=self.home / "alpha")
         alpha = self.p.scope
