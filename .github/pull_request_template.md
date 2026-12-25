@@ -21,12 +21,14 @@
 - [ ] Full test suite passes: `python -m unittest discover -s tests -v`
 - [ ] Existing behavior preserved; no unrelated changes in this diff
 
-## External QA re-verification
+## QA re-verification
 
-<!-- Filled in by QA after testing this branch. Do not merge until QA PASS. -->
+<!-- Filled in by the QA reviewer after testing this branch. Do not merge until QA PASS for the exact tested commit. -->
 
-- [ ] QA re-ran the original reproduction steps on this branch
-- QA verdict: <!-- PASS / FAIL + link to QA comment -->
+- [ ] QA reviewer re-ran the original reproduction steps on this branch
+- Tested commit (full SHA): <!-- e.g. 0123456789abcdef... -->
+- QA verdict for that exact commit: <!-- PASS / FAIL + link to QA comment -->
+- [ ] If the head commit changed after QA PASS, QA re-verification was repeated on the new SHA (a PASS applies only to the SHA recorded above)
 
 ## Safety checklist
 
@@ -36,6 +38,7 @@
 
 ## Owner approval
 
-<!-- Merging requires external QA PASS and explicit owner approval. -->
+<!-- Merging requires QA PASS for the exact tested commit and explicit owner approval. -->
 
+- [ ] QA PASS recorded above matches the current PR head SHA
 - [ ] Owner approved this PR for merge

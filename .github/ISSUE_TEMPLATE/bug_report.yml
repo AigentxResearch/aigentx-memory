@@ -11,6 +11,9 @@ body:
           profile folder, chat log, screenshot with personal data, or credentials.
         - Confirm the problem still happens on the latest `main`.
         - Check existing issues first so this bug is not reported twice.
+        - For a security vulnerability or privacy-sensitive issue, do not
+          file a public report. Use private vulnerability reporting
+          instead (see `SECURITY.md`).
 
   - type: textarea
     id: summary

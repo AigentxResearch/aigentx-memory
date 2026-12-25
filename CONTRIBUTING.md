@@ -1,16 +1,16 @@
 # Contributing to Aigentx Memory
 
 Thanks for helping test and improve Aigentx Memory. This document describes
-the development workflow, including how external QA agents report bugs and
+the development workflow, including how QA reviewers report bugs and
 how fixes are verified before they reach `main`.
 
 ## Ground rules
 
 - **Never commit directly to `main`.** Every change lands through a pull
   request from a separate branch.
-- **No merge without two gates:** external QA must pass on the PR branch,
-  and the repository owner must approve the merge. The person (or agent)
-  that wrote a fix does not merge it on their own say-so.
+- **No merge without two gates:** a QA reviewer must pass the PR branch,
+  and the repository owner must approve the merge. The contributor who
+  wrote a fix does not merge it on their own say-so.
 - **Synthetic data only.** Never attach or commit a real memory database,
   profile folder, chat log, screenshot containing personal data, or
   credentials — in issues, PRs, or comments. Use disposable test profiles
@@ -39,9 +39,14 @@ PYTHONPATH="$PWD/tests/stubs${PYTHONPATH:+:$PYTHONPATH}" \
   python -m unittest discover -s tests -v
 ```
 
-The stub is never used in production installs; a real Hermes environment
-always takes precedence. If Hermes is available, you can also validate the
-plugin manifest:
+The stub is never used in production installs; a real host environment
+always takes precedence for the unit tests. Stub-based unit tests are
+kept separate from real host SDK validation: CI also runs a mandatory,
+separate `hermes-integration` check that validates the plugin manifest
+and registered capabilities against the real host SDK at a pinned
+upstream ref. That check is required by branch protection and is not a
+substitute for the unit tests, or vice versa. If a host installation is
+available locally, you can run the same validation directly:
 
 ```sh
 hermes plugins validate . --require-sdk
@@ -54,15 +59,17 @@ QA files bug (issue template)
   → maintainer triages + independently verifies
     → fix branch + regression test
       → pull request (CI green)
-        → external QA re-tests the PR branch
+        → QA reviewer re-tests the PR branch
           → owner approval
-            → merge to main → QA confirms on main
+            → merge to main → QA reviewer confirms on main
 ```
 
 ### 1. QA reports a bug
 
-External QA agents file issues directly on GitHub using the issue
-templates. A report counts as *verified* when it includes:
+QA reviewers file issues directly on GitHub using the issue
+templates. For a security vulnerability or privacy-sensitive issue, use
+private vulnerability reporting instead of a public issue (see
+`SECURITY.md`). A report counts as *verified* when it includes:
 
 - exact steps with synthetic inputs (tool name, text/key/query, mode, scope),
 - expected vs. actual behavior,
@@ -107,26 +114,36 @@ python -m unittest discover -s tests -v
 
 Open the PR against `main` using the PR template: link the verified issue
 (`Closes #…`), describe the change, and paste the test-suite result. CI
-(`test (3.11)` … `test (3.14)`) must be green.
+must be green: the eight stub-based regression checks
+(`test (ubuntu-latest, 3.11)` … `test (ubuntu-latest, 3.14)` and
+`test (windows-latest, 3.11)` … `test (windows-latest, 3.14)`) and the
+separate mandatory `hermes-integration` check (real host SDK validation).
 
-### 6. External QA re-verification
+### 6. QA re-verification
 
-QA re-runs the original reproduction steps from the issue against the PR
-branch (and the new regression test) and comments `QA PASS` or `QA FAIL`
-with what was run. A FAIL sends the PR back to the fix author; the PR is
-not merged in that state. On PASS, the maintainer/owner applies
-`awaiting-owner-approval`.
+The QA reviewer re-runs the original reproduction steps from the issue
+against the PR branch (and the new regression test) and comments
+`QA PASS` or `QA FAIL` with what was run. The comment **must record the
+full tested commit SHA** (for example `QA PASS @ <full-sha>`), and the PR
+template records the same SHA. A PASS applies only to that exact SHA:
+any later push, rebase, or force-push changes the head commit and voids
+the PASS, so re-verification on the new SHA and a fresh comment are
+required before merge. Before merging, the maintainer confirms the
+current PR head SHA still equals the QA PASS SHA. A FAIL sends the PR
+back to the contributor; the PR is not merged in that state. On PASS,
+the maintainer/owner applies `awaiting-owner-approval`.
 
 ### 7. Owner approval and merge
 
-Merge only after **QA PASS + owner approval**. Merge as squash, delete the
-fix branch, and let the linked issue auto-close. Force-pushing `main` is
-prohibited.
+Merge only after **QA PASS for the exact current head SHA + owner
+approval**. Merge as squash, delete the fix branch, and let the linked
+issue auto-close. Force-pushing `main` is prohibited.
 
 ### 8. Post-merge confirmation
 
-QA confirms the original steps now behave correctly on `main` and notes it
-on the closed issue. Regressions found here reopen the loop at step 1.
+The QA reviewer confirms the original steps now behave correctly on
+`main` and notes it on the closed issue. Regressions found here reopen
+the loop at step 1.
 
 ## Regression tests
 
@@ -166,27 +183,31 @@ GitHub defaults (`bug`, `enhancement`, `documentation`, `duplicate`,
 | Label | Meaning |
 |---|---|
 | `needs-triage` | New issue awaiting maintainer triage |
-| `qa-reported` | Reported by an external QA agent |
+| `qa-reported` | Reported by a QA reviewer |
 | `verified` | Maintainer independently reproduced this |
 | `needs-repro` | Could not reproduce yet; more information needed |
 | `regression` | Previously working behavior broke |
-| `awaiting-qa` | Fix is ready for external QA re-verification |
+| `awaiting-qa` | Fix is ready for QA re-verification |
 | `awaiting-owner-approval` | QA passed; waiting for owner merge approval |
 
 ## Repository settings (owner/maintainer only)
 
-These settings are **not** applied by contributors or QA agents. They are
-applied once, by the owner, after explicit approval. The files in this repo
-are the reviewed source of truth for what should be applied:
+These settings are **not** applied by contributors or QA reviewers. They
+are applied once, by the owner, after explicit approval. The files in
+this repo are the reviewed source of truth for what should be applied:
 
 - **Branch protection for `main`** — payload in
-  `.github/branch-protection-main.json`. It requires the four CI checks
-  (`test (3.11)` … `test (3.14)`, matching `.github/workflows/tests.yml`)
-  to pass and be up to date, an approving review with stale approvals
-  dismissed, resolved conversations, and no force pushes or deletions.
-  Note: `required_approving_review_count: 1` needs an approver other than
-  the PR author — if PRs are authored and approved from a single account,
-  set it to `0` and rely on the QA-pass + owner-approval process above.
+  `.github/branch-protection-main.json`. It requires a pull request
+  (direct pushes to `main` are blocked, including for administrators),
+  the nine CI checks (`test (ubuntu-latest, 3.11)` …
+  `test (ubuntu-latest, 3.14)`, `test (windows-latest, 3.11)` …
+  `test (windows-latest, 3.14)`, and `hermes-integration`, matching
+  `.github/workflows/tests.yml` exactly) to pass and be up to date, stale
+  approvals dismissed on new pushes, resolved conversations, and no
+  force pushes or deletions. This is a solo-owner setup, so
+  `required_approving_review_count` is `0`: a pull request is still
+  required, and the merge gate is the process above — QA PASS for the
+  exact current head SHA plus explicit owner approval.
 
   ```sh
   gh api --method PUT \
@@ -198,24 +219,37 @@ are the reviewed source of truth for what should be applied:
 
   ```sh
   gh label create needs-triage --color FBCA04 --description "Awaiting maintainer triage" --force
-  gh label create qa-reported --color 1D76DB --description "Reported by an external QA agent" --force
+  gh label create qa-reported --color 1D76DB --description "Reported by a QA reviewer" --force
   gh label create verified --color 0E8A16 --description "Maintainer independently reproduced this" --force
   gh label create needs-repro --color C5DEF5 --description "Could not reproduce yet; more information needed" --force
   gh label create regression --color D93F0B --description "Previously working behavior broke" --force
-  gh label create awaiting-qa --color D4C5F9 --description "Fix is ready for external QA re-verification" --force
+  gh label create awaiting-qa --color D4C5F9 --description "Fix is ready for QA re-verification" --force
   gh label create awaiting-owner-approval --color 5319E7 --description "QA passed; waiting for owner merge approval" --force
   ```
 
 Create labels **before** merging the change that references them in issue
-templates, so template labels apply correctly from day one. Verify branch
-protection afterwards with
-`gh api repos/AigentxResearch/aigentx-memory/branches/main/protection`.
+templates, so template labels apply correctly from day one. Apply order
+after owner approval: create the labels, merge the workflow setup, then
+apply branch protection from the committed payload and enable private
+vulnerability reporting:
+
+```sh
+gh api --method PUT \
+  repos/AigentxResearch/aigentx-memory/private-vulnerability-reporting
+```
+
+Verify afterwards by reading back branch protection
+(`gh api repos/AigentxResearch/aigentx-memory/branches/main/protection`)
+and the private-reporting status
+(`gh api repos/AigentxResearch/aigentx-memory/private-vulnerability-reporting`,
+which should return `{"enabled": true}`).
 
 ## Privacy-sensitive reports
 
 Do not post exploit details, credentials, or real user data in public
-issues. For a privacy-sensitive problem, contact the maintainer privately
-instead of filing details publicly.
+issues. For a security vulnerability or privacy-sensitive problem, use
+private vulnerability reporting instead of filing details publicly — see
+`SECURITY.md`.
 
 ## Questions
 
