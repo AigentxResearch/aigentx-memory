@@ -5,6 +5,24 @@ from test_memory import ax
 
 
 class Storage(ProviderCase):
+    def test_keyed_case_change_supersedes_previous_value(self):
+        key = "sample.filename"
+        old = "Sample file name is Config.yml"
+        new = "Sample file name is config.yml"
+        first = self.save(old, key=key)
+        result = self.call("remember", text=new, key=key)
+        self.assertEqual(result.get("supersedes"), first)
+        self.assertEqual([row["text"] for row in self.items()], [new])
+        history = self.call("history", id=result["id"])["results"]
+        self.assertEqual(
+            [(r["text"], r["active"]) for r in history], [(new, True), (old, False)]
+        )
+        self.assertEqual(self.save(new, key=key), result["id"])
+        self.assertEqual(self.save(old), self.save(new))
+        self.assertEqual(
+            self.save("Café  mode", key=key), self.save("Cafe\u0301 mode", key=key)
+        )
+
     def test_reviews(self):
         opts = dict(key="atlas.theme")
         self.save("Theme blue", kind="preference", **opts)
