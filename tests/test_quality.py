@@ -3,6 +3,13 @@ from test_memory import ax
 
 
 class Quality(ProviderCase):
+    def test_stop_schedule(self):
+        text = "Orbital stop after deploy"
+        self.save(text, entities=["Orbital"])
+        query = "Orbital stop kab karta hai?"
+        self.assertTrue(self.call("recall", query=query)["results"])
+        self.assertIn(text, self.p.prefetch(query))
+
     def test_irrelevant(self):
         self.save(
             "User prefers the Nimbus editor for Python projects and uses it as their default editor.",
@@ -60,6 +67,7 @@ class Quality(ProviderCase):
                 "Save my preference for dark theme",
                 "Can you remember I use Arch?",
                 "Mera preference yaad rakho",
+                "Meri theme dark hai, yaad rakhna",
             ]
         ):
             self.p.on_turn_start(i, q)
@@ -70,9 +78,22 @@ class Quality(ProviderCase):
             "Can you remember not to save this?",
             "Do you remember my editor?",
             "Save nothing",
+            "Meri theme dark hai, yaad rakhna?",
+            "Meri theme dark hai, mat yaad rakhna",
         ]:
             self.p.on_turn_start(1, q)
             self.assertIn("error", self.call("remember", text="Should be denied"))
+
+    def test_filler_payloads(self):
+        for text in ["Note kar lo bhai", "Yaad rakho ye", "I prefer the"]:
+            with self.subTest(text=text):
+                self.p.on_turn_start(1, text)
+                self.p.sync_turn(text, "")
+                self.assertNotIn(text, [row["text"] for row in self.items()])
+        for text in ["I prefer the dark theme", "My name is Ye"]:
+            self.p.on_turn_start(2, text)
+            self.p.sync_turn(text, "")
+            self.assertIn(text, [row["text"] for row in self.items()])
 
     def test_empty_triggers(self):
         for q in ["My name is", "Yaad rakh lo", "I prefer this.", "Remember that it"]:

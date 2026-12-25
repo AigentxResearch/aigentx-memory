@@ -9,6 +9,9 @@ import sqlite3
 from pathlib import Path
 
 
+_SCOPE_HINT = "Select the owning scope with --workspace or --global."
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -97,9 +100,10 @@ def main():
             confirm = input()
             result = p.purge(a.id, confirm=confirm)
         elif a.action == "edit":
-            old = json.loads(p.handle_tool_call("aigentx_history", {"id": a.id})).get(
-                "results", []
-            )
+            history = json.loads(p.handle_tool_call("aigentx_history", {"id": a.id}))
+            if history.get("error") == "not_found":
+                parser.error(_SCOPE_HINT)
+            old = history.get("results", [])
             item = next((v for v in old if v["id"] == a.id and v.get("key")), None)
             if any(v.get("protected") and v["id"] == a.id for v in old):
                 parser.error(
@@ -140,7 +144,7 @@ def main():
                     "Use scopes to inspect counts, --workspace /project/path for project facts or --global for global facts."
                 )
         if result.get("error") == "not_found":
-            result["hint"] = "Select the owning scope with --workspace or --global."
+            result["hint"] = _SCOPE_HINT
         print(json.dumps(result, indent=2, ensure_ascii=True))
         if "error" in result:
             raise SystemExit(1)

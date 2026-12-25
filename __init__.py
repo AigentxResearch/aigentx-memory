@@ -180,7 +180,7 @@ class _Turn(NamedTuple):
 
 _MANUAL_SAVE = re.compile(
     r"^(?:(?:hey|please|can you|could you)[, ]+){0,2}(?:remember|yaad rakh(?:o|na| lo)?|save (?:my|this|that)|note kar lo)\b|"
-    r"^(?:mera|meri|mere)\b[^?\n]{1,100}\byaad (?:rakho|rakh lo)[.! ]*$",
+    r"^(?:mera|meri|mere)\b[^?\n]{1,100}\byaad (?:rakho|rakhna|rakh lo)[.! ]*$",
     re.I,
 )
 _TRIGGER = re.compile(
@@ -609,18 +609,9 @@ class AigentxMemoryProvider(MemoryProvider):
             )
 
     def backup_paths(self) -> list[str]:
-        with self._lock:
-            p = self._db_path
-            if self.mode == "private" or self._conn is None or not p:
-                return []
-        paths = [str(p)]
-        # In WAL mode recent commits live in -wal until checkpoint; a backup
-        # of only the .db file would silently miss (or corrupt) them.
-        for suffix in ("-wal", "-shm"):
-            companion = Path(str(p) + suffix)
-            if companion.exists():
-                paths.append(str(companion))
-        return paths
+        # The SDK asks only for state outside HERMES_HOME, even before
+        # initialization. Our SQLite database and sidecars are profile-local.
+        return []
 
     def system_prompt_block(self) -> str:
         if self.mode == "private":
@@ -1071,7 +1062,7 @@ class AigentxMemoryProvider(MemoryProvider):
                     automatic
                     and "schedule" in topics
                     and not re.search(
-                        r"\b(?:schedule|scheduler|timings?|timer|weekdays|hours|noon|midnight|rollover|mon|fri|daily|scheduling|weekly|chalu|chalta|baje|cron|monday|friday|band hota)\b|\d{1,2}:\d{2}\b",
+                        r"\b(?:schedule|scheduler|timings?|timer|stop|weekdays|hours|noon|midnight|rollover|mon|fri|daily|scheduling|weekly|chalu|chalta|baje|cron|monday|friday|band hota)\b|\d{1,2}:\d{2}\b",
                         body,
                         re.I,
                     )
@@ -1201,14 +1192,21 @@ class AigentxMemoryProvider(MemoryProvider):
                 or _contains_secret(text)
             ):
                 return
-            if not _TRIGGER.search(text) or re.search(
+            trigger = _TRIGGER.match(text)
+            if not trigger or re.search(
                 r"[?\n]|\b(?:kya|kaise|kab|remember to|tomorrow|aaj|today|for now|temporarily)\b",
                 text,
                 re.I,
             ):
                 return
-            payload = text[_TRIGGER.match(text).end() :].strip(" .!,:;")
-            if not payload or payload.lower() in {
+            payload = text[trigger.end() :].strip(" .!,:;").lower()
+            # A filler after a request may be a real name after "my name is".
+            request = trigger[0].lower()
+            if payload in {"bhai", "ye"} and ("yaad " in request or "note " in request):
+                return
+            if payload == "the" and request.endswith("i prefer"):
+                return
+            if not payload or payload in {
                 "it",
                 "that",
                 "this",

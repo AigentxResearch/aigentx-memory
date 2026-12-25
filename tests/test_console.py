@@ -47,6 +47,12 @@ class Console(ProviderCase):
         )
         self.assertFalse(self.cli("--global", "list")["results"])
 
+    def test_edit_scope_hint(self):
+        fid = self.save("Citrus blue", key="citrus.theme")
+        error = self.cli("--workspace", str(self.home / "demo"), "edit", str(fid), ok=False)
+        self.assertIn("Select the owning scope with --workspace or --global.", error)
+        self.assertNotIn("Citrus", error)
+
     def test_edit_purge(self):
         self.save("Citrus blue", key="citrus.theme", review_days=5, verified=True)
         due = self.items()[0]["review_at"]
