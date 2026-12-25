@@ -2,7 +2,7 @@
 
 **A local memory plugin for Hermes Agent that can explain a match and undo a change.**
 
-`0.2.0` · Development preview · MIT · Community-maintained
+`0.2.1` · Development preview · MIT · Community-maintained
 
 Suppose an editor switches from a light theme to a dark one. Save both changes under `editor.theme` and only the current value comes back in ordinary search. You can inspect the earlier value and restore it by ID. Unkeyed notes remain independent.
 
@@ -31,13 +31,26 @@ Optional profile file `aigentx-settings.json` next to the database: `{"mode":"sm
 
 ## Scopes and versions
 
-New writes follow the workspace identity supplied by the caller (`agent_workspace`, then `cwd`, then optional `project` setting). Same string means same scope. No workspace means profile-global. A project sees its own and global facts. Old rows stay global to avoid silently hiding existing memories; review before reuse. Do not treat project filters as a security sandbox.
+An explicit workspace name identifies a project. When Hermes passes its generic `hermes` name or no name, the normalized working directory takes precedence, followed by the optional `project` setting. A caller sending just `hermes` still uses the shared legacy bucket. With no identity at all, writes are global. Projects can read global facts but can only change their own. Use separate profiles when a client cannot supply a distinct directory or workspace. Project filters are not a security sandbox.
+
+Existing facts are not reassigned to a guessed directory. Review global rows and the old `hermes` bucket before reuse. On first open the local index is updated; only active rows are indexed. Built-in copies remain scoped to where they were captured; when Hermes reports a removal or replacement, obsolete mirrors of that target are retired across the profile even if capturing the replacement is blocked. Independently promoted copies are not removed.
 
 Use a stable key such as `editor.theme` for a confirmed single setting. Reusing it supersedes the old version within the scope. Free text is not automatically overwritten. `aigentx_history` takes an active id; `aigentx_restore` takes the prior id. `verified` records an agent assertion, not an independent external check. `review_days` suppresses stale prompt injection; explicit recall still shows the review flag and match reasons. `aigentx_health` reports local counts and duplicate candidates, not an automatic deletion queue. Character counts measure injected text, not tokens. Automatic ranking uses topic rules and entity aliases, not embeddings.
 
+Use `Forget #12`, `Forget #12 and #15` or `Restore #9` with explicit IDs. An ordinary update should reuse the same key, **not** forget first: forgetting also disables rollback of that setting. History shows the active item first and flags truncation beyond 30 versions. The prompt has a 1,500-character budget; an oversized first result is labeled as an excerpt. Explicit recall returns the full text. Ranking uses bounded candidates, so a broad query is not an exhaustive export.
+
 ## Operator console
 
-Run `python dashboard.py --home /path/to/profile` for aggregate health. Append `list` (up to 50), `history ID`, `edit ID` (keyed settings), `restore ID`, `forget ID`, or `purge ID`. If needed specify `--workspace /exact/path`. Do not share output. Forget hides a fact from future recall; purge requires typed confirmation and removes the matching setting and versions from current database tables. Neither operation erases existing prompts, Git history, backups, independent copies, or guarantees forensic deletion.
+Use the Python environment that runs Hermes (`hermes_sdk.memory` and SQLite 3.35+ with FTS5). Run `python dashboard.py --home /path/to/profile` for health. Without a selector, the console uses the configured project or global scope, not an inferred chat directory. `scopes` reports active counts by opaque scope ID, without fact text.
+
+```sh
+python dashboard.py --home /path/to/profile scopes
+python dashboard.py --home /path/to/profile --workspace /path/to/project list 10
+python dashboard.py --home /path/to/profile --global list
+python dashboard.py --home /path/to/profile --workspace /path/to/project edit 12 --review-days 30 --verified
+```
+
+Actions: `list [1–50]`, `history ID`, `edit ID` (active keyed settings), `restore ID`, `forget ID` or `purge ID`. Edits keep the review date unless overridden. Only pass `--verified` after checking the new value. Prompts go to stderr; stdout is JSON. Protected content cannot be displayed or edited. Forget hides a fact; purge requires typed confirmation and removes the setting and its versions from current database tables. Neither clears existing prompts, Git history, backups or independent copies, or guarantees forensic deletion. Do not share output.
 
 Back up the database with SQLite backup before updating. First open adds columns and indexes; restore a matched backup of code and database if reverting. No automatic updater. Never publish the profile or its Git history. Only source files, documentation, and synthetic tests belong in distribution.
 

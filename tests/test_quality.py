@@ -1,0 +1,124 @@
+from test_regressions import ProviderCase
+from test_memory import ax
+
+
+class Quality(ProviderCase):
+    def test_irrelevant(self):
+        self.save(
+            "User prefers the Nimbus editor for Python projects and uses it as their default editor.",
+            entities=["Nimbus", "Python"],
+        )
+        self.assertFalse(
+            self.p.prefetch(
+                "Only for today, please use Marigold as the sample color. It is not a long-term preference."
+            )
+        )
+        self.assertIn("Nimbus", self.p.prefetch("Which editor do I prefer for Python?"))
+
+    def test_topics_exact(self):
+        for name, txt, q in [
+            ("Atlas", "Atlas chalta hai Monday to Friday", "Atlas kab chalta hai?"),
+            (
+                "Atlas",
+                "Atlas chalu 9 baje aur band 6 baje",
+                "Atlas chalu kab hota hai?",
+            ),
+            ("Cobalt", "Cobalt dark mode", "What is Cobalt's theme?"),
+            (
+                "Nebula",
+                "Nebula uses a weekly cron job at 09:00",
+                "Nebula ka schedule kya hai?",
+            ),
+        ]:
+            with self.subTest(txt=txt):
+                self.save(txt, entities=[name])
+                self.assertIn(txt, self.p.prefetch(q))
+
+    def test_long(self):
+        text = "AuroraConfig " + ('"abc\\' * 390)
+        self.save(text, entities=["AuroraConfig"])
+        block = self.p.prefetch("AuroraConfig")
+        self.assertIn("AuroraConfig", block)
+        self.assertIn("excerpt", block)
+        self.assertLessEqual(len(block), 1500)
+        self.assertEqual(
+            self.call("recall", query="AuroraConfig")["results"][0]["text"], text
+        )
+
+    def test_tail(self):
+        self.save("ZephyrPort is indigo", entities=["ZephyrPort"])
+        for q in ["the " * 60 + "ZephyrPort", "filler " * 500 + "ZephyrPort"]:
+            self.assertIn("indigo", self.p.prefetch(q))
+            self.assertTrue(self.call("recall", query=q)["results"])
+
+    def test_manual(self):
+        self.open(mode="manual")
+        for i, q in enumerate(
+            [
+                "Please, remember I like Vim",
+                "Hey remember my theme is dark",
+                "Save my preference for dark theme",
+                "Can you remember I use Arch?",
+                "Mera preference yaad rakho",
+            ]
+        ):
+            self.p.on_turn_start(i, q)
+            self.assertIn("id", self.call("remember", text=f"Explicit note {i}"))
+        for q in [
+            "I prefer Vim",
+            "Please do not save this",
+            "Can you remember not to save this?",
+            "Do you remember my editor?",
+            "Save nothing",
+        ]:
+            self.p.on_turn_start(1, q)
+            self.assertIn("error", self.call("remember", text="Should be denied"))
+
+    def test_empty_triggers(self):
+        for q in ["My name is", "Yaad rakh lo", "I prefer this.", "Remember that it"]:
+            self.p.on_turn_start(1, q)
+            self.p.sync_turn(q, "")
+        self.assertFalse(self.items())
+        self.p.sync_turn("I prefer Vim", "")
+        self.assertEqual(len(self.items()), 1)
+
+    def test_benign(self):
+        for q in [
+            "Remember my editor is Neovim, nahi to slow lagta hai",
+            "Remember I work on Alpha.\n\nAaj mood nahi hai.",
+            "The Unix timestamp is 1766647963000",
+            "My API key is stored in a vault",
+            "My token is refreshed every hour",
+            "The secret is consistency",
+        ]:
+            with self.subTest(q=q):
+                self.p.on_turn_start(1, q)
+                self.assertIn("id", self.call("remember", text=q))
+        for q in [
+            "Yaad mat rakhna",
+            "Remember this save nhi karo",
+            "My plan is A.\nSave mat karo",
+            "Never save this",
+            "Contact example@example.invalid",
+            "Do not save this: mango",
+            "Remember this. Nahi save karna",
+        ]:
+            self.p.on_turn_start(2, q)
+            self.assertIn("error", self.call("remember", text="Dozens of grapes"))
+
+    def test_noise(self):
+        for text in [
+            "Favorite rock band is Pink Floyd",
+            "Budget is 500r",
+            "Log duration 01:234",
+        ]:
+            self.assertFalse(ax._topics(text))
+        self.assertEqual(ax._topics("Restore my editor theme"), {"theme"})
+        self.save("Network tuning for routers", entities=["router"])
+        self.assertFalse(self.p.prefetch("route config"))
+
+    def test_counter(self):
+        self.save("Dark theme")
+        self.assertEqual(
+            self.call("recall", query="Dark theme")["results"][0]["access_count"], 1
+        )

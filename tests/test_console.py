@@ -1,0 +1,77 @@
+import json
+import subprocess
+import sys
+from test_memory import ROOT
+from test_regressions import ProviderCase
+
+
+class Console(ProviderCase):
+    def cli(self, *args, data="", ok=True, isolated=False):
+        proc = subprocess.run(
+            [
+                sys.executable,
+                *(["-I", "-S"] if isolated else []),
+                "-B",
+                ROOT / "dashboard.py",
+                "--home",
+                self.home,
+                *args,
+            ],
+            capture_output=True,
+            input=data,
+            text=True,
+            timeout=15,
+        )
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertEqual(proc.returncode == 0, ok, proc.stderr or proc.stdout)
+        return json.loads(proc.stdout) if ok else proc.stderr
+
+    def test_usage(self):
+        for i in range(4):
+            self.save(f"Console note {i}")
+        self.assertEqual(len(self.cli("list", "3")["results"]), 3)
+        self.cli("health", "999", ok=False)
+        self.cli("list", "0", ok=False)
+        self.assertIn("Hermes", self.cli("health", isolated=True, ok=False))
+
+    def test_scope_selection(self):
+        self.open(agent_workspace="hermes", cwd=self.home / "demo")
+        self.save("Local note")
+        self.assertIn(self.p.scope, self.cli("scopes")["by_scope"])
+        self.assertIn("hint", self.cli("list"))
+        self.assertEqual(
+            self.cli("--workspace", str(self.home / "demo" / ".." / "demo"), "list")[
+                "results"
+            ][0]["text"],
+            "Local note",
+        )
+        self.assertFalse(self.cli("--global", "list")["results"])
+
+    def test_edit_purge(self):
+        self.save("Citrus blue", key="citrus.theme", review_days=5, verified=True)
+        due = self.items()[0]["review_at"]
+        self.assertTrue(self.cli("edit", "1", data="Citrus violet\n")["stored"])
+        self.assertEqual(self.items()[0]["review_at"], due)
+        self.assertFalse(self.items()[0]["verified_at"])
+        self.cli("edit", "2", "--verified", "--review-days", "10", data="Citrus cyan\n")
+        self.assertTrue(self.items()[0]["verified_at"])
+        self.assertGreater(self.items()[0]["review_at"], due)
+        self.cli("purge", "3", data="PURGE 2\n", ok=False)
+        self.assertTrue(self.items())
+        self.assertEqual(self.cli("purge", "3", data="PURGE 3\n")["purged"], 3)
+        self.assertFalse(self.items())
+
+    def test_link(self):
+        sub = self.home / "alias"
+        sub.mkdir()
+        (sub / "aigentx_memory.db").symlink_to(self.home / "aigentx_memory.db")
+        self.assertIn("linked", self.cli("--home", sub, "health", ok=False))
+
+    def test_stale_edit(self):
+        old = self.save("Console blue", key="console.theme")
+        self.save("Console orange", key="console.theme")
+        result = self.p._add_fact(
+            "Console violet", key="console.theme", expected_id=old
+        )
+        self.assertEqual(result.get("error"), "setting_changed")
+        self.assertEqual(self.items()[0]["text"], "Console orange")

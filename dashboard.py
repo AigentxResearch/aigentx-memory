@@ -3,6 +3,9 @@
 import argparse
 import importlib.util
 import json
+import os
+import sys
+import sqlite3
 from pathlib import Path
 
 
@@ -11,65 +14,144 @@ def main():
     parser.add_argument(
         "--home", type=Path, required=True, help="Explicit Hermes profile directory"
     )
+    selector = parser.add_mutually_exclusive_group()
+    selector.add_argument("--workspace", help="Project directory or named workspace")
+    selector.add_argument(
+        "--global",
+        dest="global_only",
+        action="store_true",
+        help="Profile-global facts only",
+    )
     parser.add_argument(
-        "--workspace", help="Exact project identity used by the session"
+        "--verified", action="store_true", help="Confirm the edited value is verified"
+    )
+    parser.add_argument(
+        "--review-days", type=int, help="Set a new review interval for an edit"
     )
     parser.add_argument(
         "action",
-        choices=["health", "list", "history", "restore", "forget", "purge", "edit"],
+        choices=[
+            "health",
+            "scopes",
+            "list",
+            "history",
+            "restore",
+            "forget",
+            "purge",
+            "edit",
+        ],
         default="health",
         nargs="?",
     )
     parser.add_argument("id", type=int, nargs="?")
     a = parser.parse_args()
+    if a.action in ("health", "scopes") and a.id is not None:
+        parser.error("This action takes no ID")
+    if a.action == "list" and a.id is not None and not 1 <= a.id <= 50:
+        parser.error("List limit must be 1 to 50")
+    if a.action not in ("list", "health", "scopes") and not (a.id and 0 < a.id < 2**63):
+        parser.error("Specify a positive fact ID")
+    if (a.verified or a.review_days is not None) and a.action != "edit":
+        parser.error("Use review and verification flags only with edit")
+    if a.review_days is not None and not 1 <= a.review_days <= 3650:
+        parser.error("Review interval must be 1 to 3650 days")
     if not (a.home / "aigentx_memory.db").is_file():
         parser.error("Existing Aigentx profile required")
     spec = importlib.util.spec_from_file_location(
         "ax_console", Path(__file__).with_name("__init__.py")
     )
     mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    p = mod.plugin.memory_factory()
-    p.initialize("operator", hermes_home=str(a.home), agent_workspace=a.workspace)
     try:
+        spec.loader.exec_module(mod)
+    except ImportError:
+        parser.error(
+            "Run dashboard.py with the Python environment that runs Hermes (hermes_sdk.memory required)"
+        )
+    p = mod.plugin.memory_factory()
+    try:
+        workspace = a.workspace
+        if workspace and (Path(workspace).is_absolute() or workspace.startswith(".")):
+            workspace = os.path.normcase(str(Path(workspace).resolve()))
+        p.initialize("operator", hermes_home=str(a.home), agent_workspace=workspace)
+        if p.settings_error:
+            parser.error("Check aigentx-settings.json")
         if p.mode == "private":
             parser.error("Private mode enabled")
-        if a.action not in ("health", "list") and not a.id:
-            parser.error("Specify fact id")
-        if a.action == "purge":
-            confirm = input(
-                f"Delete this setting and all its versions from this scope. Type PURGE {a.id}: "
+        if a.global_only:
+            p.scope = "global"
+            p.on_turn_start(0, "")
+        if a.action == "scopes":
+            result = {
+                "by_scope": dict(
+                    p._conn.execute(
+                        "SELECT scope,count(*) FROM facts WHERE active=1 GROUP BY scope"
+                    )
+                )
+            }
+        elif a.action == "purge":
+            print(
+                f"Delete this setting and all versions in {p.scope}. Type PURGE {a.id}: ",
+                file=sys.stderr,
+                flush=True,
             )
+            confirm = input()
             result = p.purge(a.id, confirm=confirm)
         elif a.action == "edit":
             old = json.loads(p.handle_tool_call("aigentx_history", {"id": a.id})).get(
                 "results", []
             )
             item = next((v for v in old if v["id"] == a.id and v.get("key")), None)
+            if any(v.get("protected") and v["id"] == a.id for v in old):
+                parser.error(
+                    "Protected content cannot be edited. Use forget or confirmed purge by ID."
+                )
             if not item:
                 parser.error("Editing requires an active keyed setting")
-            text = input("New value (full fact): ")
+            print(
+                "New full fact (review date retained unless overridden; changed values need fresh verification): ",
+                file=sys.stderr,
+                flush=True,
+            )
+            text = input()
             p.on_turn_start(1, "Remember this updated setting")
-            result = json.loads(
-                p.handle_tool_call(
-                    "aigentx_remember",
-                    dict(
-                        text=text,
-                        key=item["key"],
-                        tags=item["tags"],
-                        entities=item["entities"],
-                        kind=item["kind"],
-                    ),
-                )
+            result = p._add_fact(
+                text,
+                key=item["key"],
+                tags=item["tags"],
+                entities=item["entities"],
+                kind=item["kind"],
+                expected_id=a.id,
+                verified=a.verified,
+                review_days=a.review_days,
             )
         else:
             if a.action in ("forget", "restore"):
-                p.on_turn_start(1, f"{a.action} {a.id}")
-            args = {"id": a.id} if a.id else {"limit": 50}
+                p.on_turn_start(1, f"{a.action} #{a.id}")
+            args = (
+                {"limit": a.id or 50}
+                if a.action == "list"
+                else ({"id": a.id} if a.id else {})
+            )
             result = json.loads(p.handle_tool_call("aigentx_" + a.action, args))
+        if a.action in ("list", "health"):
+            result["scope"] = p.scope
+            if not workspace and not a.global_only:
+                result["hint"] = (
+                    "Use scopes to inspect counts, --workspace /project/path for project facts or --global for global facts."
+                )
+        if result.get("error") == "not_found":
+            result["hint"] = "Select the owning scope with --workspace or --global."
         print(json.dumps(result, indent=2, ensure_ascii=True))
         if "error" in result:
             raise SystemExit(1)
+    except EOFError:
+        parser.error("Cancelled: input required")
+    except ValueError as exc:
+        parser.error(str(exc))
+    except (OSError, sqlite3.Error):
+        parser.error(
+            "Cannot access memory database. Check permissions and SQLite FTS5 support."
+        )
     finally:
         p.shutdown()
 

@@ -1,0 +1,167 @@
+"""Behavioral regressions from the 0.2.0 review. Only disposable data."""
+
+import contextvars
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_memory import ax
+
+
+class ProviderCase(unittest.TestCase):
+    def setUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.home = Path(td.name)
+        self.open()
+
+    def open(self, **kwargs):
+        self.p = ax.plugin.memory_factory()
+        self.addCleanup(self.p.shutdown)
+        self.p.initialize("one", hermes_home=self.home, **kwargs)
+
+    def call(self, op, **kw):
+        return json.loads(self.p.handle_tool_call("aigentx_" + op, kw))
+
+    def save(self, text, **kw):
+        return self.call("remember", text=text, **kw)["id"]
+
+    def items(self):
+        return self.call("list", limit=50)["results"]
+
+
+class Regression(ProviderCase):
+    def test_project_mapping(self):
+        self.open(agent_workspace="hermes", cwd=self.home / "alpha")
+        alpha = self.p.scope
+        self.save("Juniper staging port 4782", key="project.port")
+        self.open(agent_workspace="hermes", cwd=self.home / "birch")
+        self.assertNotEqual(alpha, self.p.scope)
+        self.assertFalse(self.p.prefetch("Birch staging port"))
+        self.assertFalse(self.items())
+        self.p.on_session_switch(
+            "three", agent_workspace="hermes", cwd=self.home / "alpha" / "."
+        )
+        self.assertIn("4782", self.p.prefetch("Juniper staging port"))
+        self.p.on_session_switch(
+            "four", agent_workspace="hermes", cwd=self.home / "birch"
+        )
+        self.assertFalse(self.items())
+        self.open(agent_workspace="hermes")
+        self.assertFalse(self.items())
+        self.assertNotEqual(self.p.scope, "global")
+
+    def test_real_workspace_precedes_cwd(self):
+        self.open(agent_workspace="team", cwd=self.home / "x")
+        self.save("stable named workspace")
+        self.open(agent_workspace="team", cwd=self.home / "y")
+        self.assertEqual(len(self.items()), 1)
+
+    def test_revision_intent(self):
+        a = self.save("Atlas light", key="atlas.theme")
+        b = self.save("Atlas dark", key="atlas.theme")
+        for q in [
+            "What is my theme?",
+            "Change my theme to light",
+            "Restore 1 setting from before",
+            "Forget 2 things",
+            "Forget 2026 roadmap note",
+            "Forget this preference",
+            "Forget #2 but do not forget #2",
+        ]:
+            self.p.on_turn_start(2, q)
+            for op, i in [("restore", a), ("forget", b)]:
+                with self.subTest(q=q, op=op):
+                    self.assertIn("error", self.call(op, id=i))
+        self.p.on_turn_start(3, "Please restore fact #1")
+        self.assertTrue(self.call("restore", id=a)["restored"])
+        self.p.on_session_switch("two")
+        self.assertIn("error", self.call("restore", id=b))
+
+    def test_multiple_explicit_ids(self):
+        for i in range(3):
+            self.save(f"Editor note {i}")
+        self.p.on_turn_start(1, "Forget #2 and #3")
+        self.assertIn("error", self.call("forget", id=1))
+        for i in (2, 3):
+            self.assertTrue(self.call("forget", id=i).get("forgotten"))
+        self.assertEqual([r["id"] for r in self.items()], [1])
+
+    def test_queued_state(self):
+        self.open(agent_workspace="first")
+        q = "I prefer Maple formatting"
+        self.p.on_turn_start(1, q)
+        first = contextvars.copy_context()
+        self.p.on_turn_start(2, "Do not save my next message")
+        first.run(self.p.sync_turn, q, "", session_id="one")
+        self.assertEqual(len(self.items()), 1)
+        q = "I prefer Sapphire fixtures"
+        self.p.on_turn_start(3, q)
+        before = contextvars.copy_context()
+        self.p.on_session_switch("two", agent_workspace="second")
+        before.run(self.p.sync_turn, q, "", session_id="one")
+        self.assertFalse(self.items())
+        self.p.on_session_switch("three", agent_workspace="first")
+        self.assertEqual(len(self.items()), 2)
+        self.assertEqual(len({r["session"] for r in self.items()}), 1)
+
+    def test_queued_bot_and_rebind(self):
+        q = "I prefer Maple formatting"
+        self.p.on_turn_start(1, q, author_is_bot=True)
+        bot = contextvars.copy_context()
+        self.p.on_turn_start(2, q)
+        user = contextvars.copy_context()
+        bot.run(self.p.sync_turn, q, "", session_id="one")
+        self.assertFalse(self.items())
+        self.p.initialize("one", hermes_home=self.home / "other")
+        user.run(self.p.sync_turn, q, "", session_id="one")
+        self.assertFalse(self.items())
+
+    def test_sensitive_config(self):
+        for i, field in enumerate(
+            ["api_key", "password", "token", "secret", "access_token"]
+        ):
+            text = "Remember this sample config: " + json.dumps({field: "[REDACTED]"})
+            self.p.on_turn_start(i, text)
+            self.p.sync_turn(text, "")
+            self.assertFalse(self.items())
+            self.p.on_turn_start(i, "I prefer plain text")
+            self.assertIn("error", self.call("remember", text=text))
+            self.assertIn(
+                "error", self.call("remember", text="Editor note", tags=[text])
+            )
+        self.save("I prefer password managers for my team")
+
+    def test_invalid_types(self):
+        self.save("Rose editor")
+        self.p.on_turn_start(1, "Forget #1")
+        self.assertIn("error", self.call("forget", id=True))
+        self.p.on_turn_start(2, "My settings")
+        for args in [
+            dict(text=["wrong"]),
+            dict(text="Sample", verified="true"),
+            dict(text="Sample", tags=[7]),
+        ]:
+            self.assertIn("error", self.call("remember", **args))
+        for op in ["list", "recall"]:
+            self.assertIn("error", self.call(op, query="Rose", limit=0))
+        self.assertEqual(len(self.items()), 1)
+
+    def test_mirror_replace(self):
+        self.open(agent_workspace="a")
+        self.p.on_memory_write("add", "user", "Old notebook")
+        self.p.on_turn_start(1, "Do not save this")
+        self.p.on_memory_write(
+            "replace", "user", "New notebook", {"previous_content": "Old notebook"}
+        )
+        self.assertFalse(self.items())
+
+    def test_mirror_cross_scope(self):
+        self.open(agent_workspace="a")
+        self.p.on_memory_write("add", "user", "Old notebook")
+        self.p.on_session_switch("b", agent_workspace="b")
+        self.assertFalse(self.items())
+        self.p.on_memory_write("remove", "user", "Old notebook")
+        self.p.on_session_switch("a", agent_workspace="a")
+        self.assertFalse(self.items())

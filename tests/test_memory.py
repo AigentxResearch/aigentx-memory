@@ -96,7 +96,9 @@ class Memory(unittest.TestCase):
         )
         self.assertIn("9012", self.p.prefetch("QuartzBeacon"))
         self.p.queue_prefetch("QuartzBeacon")
-        self.open().handle_tool_call("aigentx_forget", {"id": item["id"]})
+        other = self.open()
+        other.on_turn_start(1, f"Forget #{item['id']}")
+        other.handle_tool_call("aigentx_forget", {"id": item["id"]})
         self.assertNotIn("9012", self.p.prefetch("QuartzBeacon"))
 
     def test_topics(self):
@@ -141,6 +143,7 @@ class Memory(unittest.TestCase):
         self.assertEqual(new.get("supersedes"), old["id"])
         self.assertNotIn("9001", self.p.prefetch("Atlas port"))
         self.assertEqual(len(self.call("history", id=new["id"])["results"]), 2)
+        self.p.on_turn_start(2, f"Restore #{old['id']}")
         self.assertTrue(self.call("restore", id=old["id"]).get("restored"))
         self.assertIn("9001", self.p.prefetch("Atlas port"))
         self.assertNotIn("9002", self.p.prefetch("Atlas port"))
@@ -220,6 +223,8 @@ class Memory(unittest.TestCase):
                 fid = self.call("remember", text="Atlas light")["id"]
                 self.p.on_turn_start(2, "Please forget this preference")
                 self.assertIn("error", self.call("remember", text="Atlas dark"))
+                self.assertIn("error", self.call("forget", id=fid))
+                self.p.on_turn_start(3, f"Please forget this preference #{fid}")
                 self.assertTrue(self.call("forget", id=fid).get("forgotten"))
 
     def test_revision_safeguards(self):
@@ -310,6 +315,7 @@ class Memory(unittest.TestCase):
         self.assertTrue(self.p.prefetch("Moonrise"))
         for q in ["a OR b", "x:y", '"unterminated']:
             self.assertIn("results", self.call("recall", query=q))
+        self.p.on_turn_start(2, f"Forget #{first['id']}")
         self.call("forget", id=first["id"])
         self.assertFalse(self.p.prefetch("Moonrise"))
         self.assertIn("error", self.p.purge(first["id"], confirm="no"))
