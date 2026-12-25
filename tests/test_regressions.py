@@ -32,6 +32,36 @@ class ProviderCase(unittest.TestCase):
 
 
 class Regression(ProviderCase):
+    def test_dual_native_origins(self):
+        text = "User prefers Cobalt pens"
+        for first, second, remaining in (
+            ("user", "memory", "memory_note"),
+            ("memory", "user", "user_profile"),
+        ):
+            with self.subTest(first=first):
+                self.p.on_memory_write("add", first, text)
+                self.p.on_memory_write("add", second, text)
+                self.assertEqual(len(self.items()), 1)
+                self.open()
+                self.p.on_memory_write("remove", first, text)
+                self.assertIn(text, self.p.prefetch("Cobalt pens"))
+                self.assertEqual(self.items()[0]["kind"], remaining)
+                self.p.on_memory_write("remove", second, text)
+                self.assertFalse(self.items())
+                self.assertFalse(self.p.prefetch("Cobalt pens"))
+
+    def test_dual_native_replace_and_promotion(self):
+        text = "User prefers Cobalt pens"
+        for target in ("user", "memory"):
+            self.p.on_memory_write("add", target, text)
+        self.p.on_memory_write(
+            "replace", "user", "User prefers Ruby pens", {"previous_content": text}
+        )
+        self.assertEqual(len(self.items()), 2)
+        self.assertTrue(self.call("remember", text=text)["promoted"])
+        self.p.on_memory_write("remove", "memory", text)
+        self.assertIn(text, self.p.prefetch("Cobalt pens"))
+
     def test_project_mapping(self):
         self.open(agent_workspace="hermes", cwd=self.home / "alpha")
         alpha = self.p.scope

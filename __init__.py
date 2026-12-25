@@ -551,6 +551,7 @@ class AigentxMemoryProvider(MemoryProvider):
                 ("verified_at", "TEXT"),
                 ("retired", "TEXT"),
                 ("canonical", "TEXT"),
+                ("other_builtin_kind", "TEXT"),
             ]:
                 if name not in columns:
                     db.execute(f"ALTER TABLE facts ADD COLUMN {name} {typ}")
@@ -795,7 +796,14 @@ class AigentxMemoryProvider(MemoryProvider):
                 )
             if same:
                 fid = same["id"]
+                # Keep one recall/FTS row, but remember both native origins.
+                if source == same["source"] == "builtin" and kind != same["kind"]:
+                    db.execute(
+                        "UPDATE facts SET other_builtin_kind=? WHERE id=?", (kind, fid)
+                    )
                 promote = same["source"] == "builtin" and source in ("agent", "user")
+                if promote:
+                    db.execute("UPDATE facts SET other_builtin_kind=NULL WHERE id=?", (fid,))
                 effective_kind = kind if promote else same["kind"]
                 changed = bool(promote or verified or due or external_id or tags or ent)
                 if changed:
@@ -1230,15 +1238,24 @@ class AigentxMemoryProvider(MemoryProvider):
         # the same target, never promoted notes or another target's copy.
         with self._lock, self._conn as db:
             db.execute("BEGIN IMMEDIATE")
+            kind = "user_profile" if target == "user" else "memory_note"
             rows = db.execute(
-                "SELECT id,text FROM facts WHERE active=1 AND source='builtin' AND kind=?",
-                ("user_profile" if target == "user" else "memory_note",),
+                """SELECT id,kind,other_builtin_kind FROM facts
+                   WHERE active=1 AND source='builtin' AND canonical=?
+                   AND (kind=? OR other_builtin_kind=?)""",
+                (_canonical(text), kind, kind),
             ).fetchall()
-            canonical = _canonical(text)
-            ids = [r[0] for r in rows if _canonical(r[1]) == canonical]
-            for i in ids:
-                self._retire(db, i, "forgotten")
-            return len(ids)
+            retired = 0
+            for fid, primary, other in rows:
+                if other:
+                    db.execute(
+                        "UPDATE facts SET kind=?,other_builtin_kind=NULL WHERE id=?",
+                        (other if primary == kind else primary, fid),
+                    )
+                else:
+                    self._retire(db, fid, "forgotten")
+                    retired += 1
+            return retired
 
     def on_memory_write(
         self,
