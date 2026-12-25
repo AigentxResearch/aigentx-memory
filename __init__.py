@@ -1250,7 +1250,7 @@ class AigentxMemoryProvider(MemoryProvider):
         try:
             if getattr(self, "_conn", None) is None:
                 return
-            if self.mode != "smart" or self._agent_context != "primary":
+            if self.mode not in ("smart", "manual") or self._agent_context != "primary":
                 return
             meta = metadata if isinstance(metadata, dict) else {}
             turn = self._turn_context.get() or self._turn
@@ -1261,6 +1261,10 @@ class AigentxMemoryProvider(MemoryProvider):
                 gone = previous or (content if action == "remove" else "")
                 if gone:
                     self._deactivate_by_text(str(gone), target)
+            # Manual mode still retires prior mirrors, but never captures
+            # native writes, even on a turn authorizing an explicit save.
+            if self.mode != "smart":
+                return
             if action in ("add", "replace") and content and not turn.blocked:
                 kind = "user_profile" if target == "user" else "memory_note"
                 result = self._add_fact(
