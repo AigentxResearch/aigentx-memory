@@ -777,10 +777,19 @@ class AigentxMemoryProvider(MemoryProvider):
                     return {"error": "scope_mismatch"}
                 if previous_external and previous_external["active"]:
                     return {"id": previous_external["id"], "duplicate": True}
-            same = db.execute(
-                "SELECT * FROM facts WHERE active=1 AND scope=? AND canonical=? AND setting IS ? ORDER BY id DESC LIMIT 1",
-                (turn.scope, _canonical(t), key),
-            ).fetchone()
+            if key:
+                # Case can be significant in setting values (e.g. file names).
+                same = old
+                if old and (
+                    unicodedata.normalize("NFC", old["text"]).split()
+                    != unicodedata.normalize("NFC", t).split()
+                ):
+                    same = None
+            else:
+                same = db.execute(
+                    "SELECT * FROM facts WHERE active=1 AND scope=? AND canonical=? AND setting IS NULL ORDER BY id DESC LIMIT 1",
+                    (turn.scope, _canonical(t)),
+                ).fetchone()
             if same:
                 merged_tags = sorted(set(tags + _as_json_list(same["tags"])))
                 merged_entities = sorted(set(ent + _as_json_list(same["entities"])))
