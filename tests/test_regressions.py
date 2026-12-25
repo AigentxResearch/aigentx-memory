@@ -62,6 +62,38 @@ class Regression(ProviderCase):
         self.p.on_memory_write("remove", "memory", text)
         self.assertIn(text, self.p.prefetch("Cobalt pens"))
 
+    def test_legacy_dual_origin_reconciled_on_open(self):
+        # Profiles upgraded from base have a single mirror row with no
+        # second origin recorded, even when both native targets hold the text.
+        text = "User prefers Cobalt pens"
+        directory = self.home / "memories"
+        directory.mkdir(exist_ok=True)
+        (directory / "USER.md").write_text(text, encoding="utf-8")
+        (directory / "MEMORY.md").write_text(text, encoding="utf-8")
+        self.p.on_memory_write("add", "user", text)
+        with self.p._conn as db:
+            db.execute("UPDATE facts SET other_builtin_kind=NULL WHERE active=1")
+        self.open()  # candidate reopen must reconcile legacy provenance
+        self.p.on_memory_write("remove", "user", text)
+        self.assertEqual(
+            [(r["text"], r["kind"]) for r in self.items()], [(text, "memory_note")]
+        )
+        self.p.on_memory_write("remove", "memory", text)
+        self.assertFalse(self.items())
+
+    def test_legacy_single_origin_not_reconciled(self):
+        text = "User prefers Cobalt pens"
+        directory = self.home / "memories"
+        directory.mkdir(exist_ok=True)
+        (directory / "USER.md").write_text(text, encoding="utf-8")
+        (directory / "MEMORY.md").write_text("Unrelated entry", encoding="utf-8")
+        self.p.on_memory_write("add", "user", text)
+        with self.p._conn as db:
+            db.execute("UPDATE facts SET other_builtin_kind=NULL WHERE active=1")
+        self.open()
+        self.p.on_memory_write("remove", "user", text)
+        self.assertFalse(self.items())
+
     def test_project_mapping(self):
         self.open(agent_workspace="hermes", cwd=self.home / "alpha")
         alpha = self.p.scope

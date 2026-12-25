@@ -576,6 +576,11 @@ class AigentxMemoryProvider(MemoryProvider):
                     _as_json_list(row["tags"]),
                     _as_json_list(row["entities"]),
                 )
+            # Legacy mirrors created before dual-origin tracking have no
+            # other_builtin_kind even when both native targets hold the text.
+            # Reconcile provenance from the committed native files (never
+            # import text that has no existing mirror).
+            self._reconcile_legacy_origins(db)
             db.execute("PRAGMA user_version=2")
 
     def shutdown(self) -> None:
@@ -1232,6 +1237,49 @@ class AigentxMemoryProvider(MemoryProvider):
             self._add_fact(text, kind=kind, source="user", trust=0.95, turn=turn)
         except Exception:
             logger.exception("aigentx-memory sync_turn failed")
+
+    def _native_entry_set(self, target):
+        # Exact committed entries of one native target, or None when the
+        # file is missing/unreadable/linked. Read-only provenance check.
+        filename = {"user": "USER.md", "memory": "MEMORY.md"}.get(target)
+        if not filename or not self._db_path:
+            return None
+        path = self._db_path.parent / "memories" / filename
+        try:
+            if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+                return None
+            raw = path.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError):
+            return None
+        raw = raw.replace("\r\n", "\n").replace("\r", "\n")
+        return {item.strip() for item in raw.split("\n§\n") if item.strip()}
+
+    def _reconcile_legacy_origins(self, db):
+        # Runs inside initialize's BEGIN IMMEDIATE transaction. Only rows
+        # that are already active builtin mirrors are touched, and only
+        # when the other native target demonstrably still holds the text.
+        rows = db.execute(
+            "SELECT id,kind,text FROM facts WHERE active=1 AND source='builtin' "
+            "AND other_builtin_kind IS NULL AND kind IN ('user_profile','memory_note')"
+        ).fetchall()
+        if not rows:
+            return
+        entries = {
+            "user": self._native_entry_set("user"),
+            "memory": self._native_entry_set("memory"),
+        }
+        kinds = {
+            "user_profile": ("memory", "memory_note"),
+            "memory_note": ("user", "user_profile"),
+        }
+        for fid, kind, text in rows:
+            other_target, other_kind = kinds[kind]
+            other_entries = entries[other_target]
+            if other_entries is not None and (text or "").strip() in other_entries:
+                db.execute(
+                    "UPDATE facts SET other_builtin_kind=? WHERE id=?",
+                    (other_kind, fid),
+                )
 
     def _deactivate_by_text(self, text, target):
         # The upstream store is profile-wide. Retire only exact mirrors of
