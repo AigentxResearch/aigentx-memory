@@ -63,4 +63,4 @@ python -m unittest discover -s tests -v
 hermes plugins validate . --require-sdk
 ```
 
-Issues and pull requests are welcome. Include your Hermes and Python versions, a short synthetic example, and expected versus actual behavior. Never attach a real memory database, chat log, profile folder, or credentials. For privacy-sensitive problems, contact the maintainer privately instead of sharing the details in a public issue.
+Issues and pull requests are welcome. Include your Hermes and Python versions, a short synthetic example, and expected versus actual behavior. Never attach a real memory database, chat log, profile folder, or credentials. For privacy-sensitive problems, contact the maintainer privately instead of sharing the details in a public issue. See [CONTRIBUTING.md](CONTRIBUTING.md) for the QA workflow — verified bug report, independent verification, fix branch with regression test, external QA re-verification, and owner approval before merge. Tests also run in CI on Python 3.11–3.14; without a Hermes environment, use the `tests/stubs` fallback documented there.

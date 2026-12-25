@@ -1,0 +1,38 @@
+name: Tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: test (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run regression tests
+        run: |
+          if python -c "import hermes_sdk" 2>/dev/null; then
+            python -m unittest discover -s tests -v
+          else
+            echo "hermes_sdk not installed in this environment; using the tests/stubs fallback."
+            PYTHONPATH="$PWD/tests/stubs${PYTHONPATH:+:$PYTHONPATH}" python -m unittest discover -s tests -v
+          fi
