@@ -1,0 +1,53 @@
+name: Tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # Static run script only: no event or PR fields are interpolated into run commands.
+      - name: Run regression tests
+        shell: bash
+        run: |
+          if python -c "import hermes_sdk" 2>/dev/null; then
+            python -m unittest discover -s tests -v
+          else
+            echo "host SDK not installed in this environment; using the tests/stubs fallback."
+            PYTHONPATH="$PWD/tests/stubs${PYTHONPATH:+:$PYTHONPATH}" python -m unittest discover -s tests -v
+          fi
+
+  hermes-integration:
+    name: hermes-integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate plugin with the real host SDK
+        uses: NousResearch/hermes-agent/.github/actions/plugin-validate@4f19896848cf7d09d934ec99c12f1c2e6c7de6ec # v1.1.1
+        with:
+          path: .
+          hermes-ref: 4f19896848cf7d09d934ec99c12f1c2e6c7de6ec

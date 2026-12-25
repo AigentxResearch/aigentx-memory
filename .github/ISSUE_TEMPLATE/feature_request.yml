@@ -1,0 +1,42 @@
+name: "Feature request"
+description: "Propose an improvement to Aigentx Memory"
+title: "[Feature] "
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What cannot be done today, or what is painful? Use a synthetic example.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: The behavior you want, including which tool(s) it affects.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+
+  - type: textarea
+    id: privacy-impact
+    attributes:
+      label: Privacy and scope impact
+      description: >
+        Does this need new stored data, network calls, broader scope reads, or
+        changes to who can see recalled text? Answer "none" if not applicable.
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: >
+        How will we know it works? List observable outcomes a test could check.
+    validations:
+      required: true

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Private vulnerability reporting
+    url: https://github.com/AigentxResearch/aigentx-memory/security/policy
+    about: Report a security vulnerability or privacy-sensitive issue privately instead of opening a public issue.

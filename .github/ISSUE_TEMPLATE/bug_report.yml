@@ -1,0 +1,108 @@
+name: "Bug report"
+description: "Report a verified defect with a reproducible, synthetic example"
+title: "[Bug] "
+labels: ["bug", "needs-triage", "qa-reported"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## Before you file
+        - Use **synthetic data only**. Never attach a real memory database,
+          profile folder, chat log, screenshot with personal data, or credentials.
+        - Confirm the problem still happens on the latest `main`.
+        - Check existing issues first so this bug is not reported twice.
+        - For a security vulnerability or privacy-sensitive issue, do not
+          file a public report. Use private vulnerability reporting
+          instead (see `SECURITY.md`).
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: One or two sentences on what is broken.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: verification
+    attributes:
+      label: How was this verified?
+      options:
+        - Reproduced on a clean test profile
+        - Reproduced with a minimal script or test
+        - Observed once, not yet reproduced
+        - Regression — it worked in an earlier version
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps with exact synthetic inputs (tool calls, keys, queries, modes).
+      placeholder: |
+        1. Create a fresh test profile and enable aigentx-memory.
+        2. Call `aigentx_remember` with text "...", key "...".
+        3. Call `aigentx_recall` with query "...".
+        4. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead, including any error code returned by the tool.
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: >
+        Paste the relevant test output or redacted log lines. Synthetic data
+        only — remove paths, names and content from any real profile.
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Hermes version, plugin version (from `plugin.yaml`), Python version, OS/architecture, and plugin mode (smart/manual/private). Use synthetic workspace names only.
+      placeholder: |
+        - Hermes: 
+        - aigentx-memory: 
+        - Python: 
+        - OS: 
+        - Mode / scope: 
+    validations:
+      required: true
+
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        - critical — data loss, corruption, or wrong-scope disclosure
+        - high — core workflow broken (save/recall/forget/restore)
+        - medium — degraded behavior with a workaround
+        - low — cosmetic or minor edge case
+    validations:
+      required: true
+
+  - type: textarea
+    id: regression-test
+    attributes:
+      label: Suggested regression test (optional)
+      description: >
+        If you have one, name the test and the assertion that should fail
+        before the fix and pass after it (e.g. in `tests/test_regressions.py`).
