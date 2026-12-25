@@ -345,9 +345,15 @@ _SENSITIVE_FIELD = re.compile(
 
 def _contains_secret(text: str) -> bool:
     normalized = unicodedata.normalize("NFKC", text or "").replace('\\"', '"')
-    # Exempt explicit operational prose, never a configuration assignment.
+    # Only complete sentences qualify; never exempt an arbitrary field value.
     if re.fullmatch(
-        r"the secret is (?:consistency|patience|practice|persistence)[.!]?",
+        r"my (?:api key is stored (?:safely|in 1Password vault)|token is expired)[.!]?",
+        normalized,
+        re.I,
+    ):
+        return False
+    if re.fullmatch(
+        r"(?:remember: )?the secret is (?:consistency|patience|practice|persistence|discipline)[.!]?",
         normalized,
         re.I,
     ):
@@ -366,6 +372,18 @@ def _contains_secret(text: str) -> bool:
         normalized,
         flags=re.I,
     )
+    # Only mask a final, explicitly labelled millisecond value. Keep scanning
+    # the rest of the note, and retain card-like values that pass Luhn.
+    stamp = re.search(r"\b(?:timestamp:|unix ms) (1[5-9][0-9]{11})[.!]?\Z", normalized, re.I)
+    if stamp:
+        digits = [int(d) for d in stamp[1]]
+        checksum = 0
+        for pos, d in enumerate(reversed(digits)):
+            if pos % 2 == 1:
+                d = 2 * d - 9 if 2 * d > 9 else 2 * d
+            checksum += d
+        if checksum % 10:
+            normalized = normalized[:stamp.start(1)]
     return bool(
         _SENSITIVE_FIELD.search(normalized)
         or _SECRET_RE.search(normalized)
