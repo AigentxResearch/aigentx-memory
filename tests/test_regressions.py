@@ -201,3 +201,18 @@ class Regression(ProviderCase):
         self.p.on_memory_write("remove", "user", "Old notebook")
         self.p.on_session_switch("a", agent_workspace="a")
         self.assertFalse(self.items())
+
+    def test_project_can_read_global_history_only(self):
+        self.open()
+        g1 = self.save("Global editor is Neovim", key="editor.name")
+        g2 = self.save("Global editor is Cobalt", key="editor.name")
+        self.open(agent_workspace="project-alpha")
+        p1 = self.save("Alpha editor is Helix", key="editor.name")
+        self.open(agent_workspace="project-beta")
+        hist = self.call("history", id=g2)
+        self.assertEqual([r["id"] for r in hist.get("results", [])], [g2, g1])
+        self.assertEqual(self.call("history", id=p1).get("error"), "not_found")
+        self.p.on_turn_start(1, f"Forget #{g2}")
+        self.assertEqual(self.call("forget", id=g2).get("error"), "not_found")
+        self.p.on_turn_start(2, f"Restore #{g1}")
+        self.assertEqual(self.call("restore", id=g1).get("error"), "not_found")
