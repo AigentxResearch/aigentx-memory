@@ -34,6 +34,13 @@ class Console(ProviderCase):
         self.cli("list", "0", ok=False)
         self.assertIn("Hermes", self.cli("health", isolated=True, ok=False))
 
+    def test_console_explains_legacy_cli_workspace(self):
+        self.open(agent_workspace="hermes")
+        self.save("Juniper uses rust")
+        self.assertEqual(self.cli("--workspace", str(self.home), "health")["active"], 0)
+        self.assertIn("--workspace hermes", self.cli("health")["hint"])
+        self.assertEqual(self.cli("--workspace", "hermes", "health")["active"], 1)
+
     def test_scope_selection(self):
         self.open(agent_workspace="hermes", cwd=self.home / "demo")
         self.save("Local note")
