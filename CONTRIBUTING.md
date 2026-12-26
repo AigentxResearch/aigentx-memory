@@ -8,9 +8,11 @@ how fixes are verified before they reach `main`.
 
 - **Never commit directly to `main`.** Every change lands through a pull
   request from a separate branch.
-- **No merge without two gates:** a QA reviewer must pass the PR branch,
-  and the repository owner must approve the merge. The contributor who
-  wrote a fix does not merge it on their own say-so.
+- **No merge without two gates:** review evidence for the exact head SHA
+  (see the two review paths below) **and** explicit repository-owner merge
+  approval for that exact SHA. The contributor who wrote a fix does not
+  merge it on their own say-so, and a maintainer never self-approves a
+  maintainer-authored fix.
 - **Synthetic data only.** Never attach or commit a real memory database,
   profile folder, chat log, screenshot containing personal data, or
   credentials — in issues, PRs, or comments. Use disposable test profiles
@@ -52,16 +54,33 @@ available locally, you can run the same validation directly:
 hermes plugins validate . --require-sdk
 ```
 
-## Workflow: QA report → verified fix → QA pass → owner approval
+## Workflow: QA report → verified fix → review evidence → owner approval
+
+Two distinct review paths lead to the same owner-approval gate. They are
+never mixed, and both are bound to the exact head SHA:
+
+- **Maintainer-authored PRs** (the maintainer wrote or later altered the
+  fix): an independent QA reviewer must record `QA PASS` for the exact
+  head SHA. The maintainer's own verification never substitutes for QA
+  here — that would be self-approval.
+- **External contributor / fork PRs the maintainer did not author or
+  alter:** the maintainer independently reviews the diff, reproduces the
+  bug on `main`, verifies the fix and its regression tests, and confirms
+  all 9/9 required CI checks. That exact-SHA maintainer verification is
+  sufficient evidence — no separate QA round is required. If the
+  maintainer edits the contributor's fix (any maintainer-authored commit,
+  including a branch update pushed by the maintainer), the PR moves to
+  the maintainer-authored path and needs fresh independent QA PASS.
 
 ```text
 QA files bug (issue template)
   → maintainer triages + independently verifies
     → fix branch + regression test
       → pull request (CI green)
-        → QA reviewer re-tests the PR branch
-          → owner approval
-            → merge to main → QA reviewer confirms on main
+        → Path A (maintainer-authored): QA reviewer re-tests the PR branch
+        → Path B (external fork, untouched): maintainer verifies the exact SHA
+          → owner approval (exact SHA)
+            → merge to main → reviewer confirms on main
 ```
 
 ### 1. QA reports a bug
@@ -119,7 +138,7 @@ must be green: the eight stub-based regression checks
 `test (windows-latest, 3.11)` … `test (windows-latest, 3.14)`) and the
 separate mandatory `hermes-integration` check (real host SDK validation).
 
-### 6. QA re-verification
+### 6A. QA re-verification (maintainer-authored PRs)
 
 The QA reviewer re-runs the original reproduction steps from the issue
 against the PR branch (and the new regression test) and comments
@@ -133,17 +152,47 @@ current PR head SHA still equals the QA PASS SHA. A FAIL sends the PR
 back to the contributor; the PR is not merged in that state. On PASS,
 the maintainer/owner applies `awaiting-owner-approval`.
 
+### 6B. Maintainer verification (external contributor / fork PRs)
+
+This path applies only when **all** of these hold for the current head:
+
+- the PR comes from a fork owned by a contributor who is genuinely
+  separate from the maintainer (not the owner/maintainer account and not
+  a trusted QA account), and
+- **no commit in the PR was authored or committed by the maintainer** —
+  the maintainer did not author or alter the proposed fix in any way
+  (a maintainer-pushed branch update counts as altering the head and
+  moves the PR to Path A), and
+- the maintainer independently reviewed the full diff, reproduced the
+  bug on `main`, verified the fix plus its regression test (fails on
+  `main`, passes on this head), ran the full suite, and confirmed all
+  9/9 required CI checks are green on the exact head SHA.
+
+The maintainer records the evidence in a PR comment whose first line is
+`MAINTAINER VERIFIED @ <full-sha>`, stating what was checked. That
+comment is maintainer verification, **not** a QA verdict, and
+`ashishnq` is never treated as an independent QA identity. A later
+`MAINTAINER NOT VERIFIED @ <same-sha>` supersedes it. Any new commit
+voids the verification exactly like a QA PASS. On valid verification the
+maintainer/owner applies `awaiting-owner-approval` and asks the owner
+directly for merge approval — no separate QA round is requested. If
+independent QA happens to test such a PR anyway, a trusted QA PASS for
+the exact SHA is also accepted as evidence.
+
 ### 7. Owner approval and merge
 
-Merge only after **QA PASS for the exact current head SHA + owner
-approval**. Merge as squash, delete the fix branch, and let the linked
-issue auto-close. Force-pushing `main` is prohibited.
+Merge only after **path review evidence for the exact current head SHA
+(Path A: trusted QA PASS; Path B: maintainer verification of an
+untouched external fix) + explicit owner approval recorded for that
+exact PR + SHA**. Merge as squash, delete the fix branch, and let the
+linked issue auto-close. Force-pushing `main` is prohibited.
 
 ### 8. Post-merge confirmation
 
-The QA reviewer confirms the original steps now behave correctly on
-`main` and notes it on the closed issue. Regressions found here reopen
-the loop at step 1.
+The reviewer who supplied the evidence (QA reviewer on Path A,
+maintainer on Path B) confirms the original steps now behave correctly
+on `main` and notes it on the closed issue. Regressions found here
+reopen the loop at step 1.
 
 ## Regression tests
 
@@ -187,8 +236,8 @@ GitHub defaults (`bug`, `enhancement`, `documentation`, `duplicate`,
 | `verified` | Maintainer independently reproduced this |
 | `needs-repro` | Could not reproduce yet; more information needed |
 | `regression` | Previously working behavior broke |
-| `awaiting-qa` | Fix is ready for QA re-verification |
-| `awaiting-owner-approval` | QA passed; waiting for owner merge approval |
+| `awaiting-qa` | Fix is ready for review evidence (Path A: QA re-verification; Path B: maintainer verification of an untouched external fork PR) |
+| `awaiting-owner-approval` | Path review evidence recorded for the exact head SHA; waiting for owner merge approval |
 
 ## Repository settings (owner/maintainer only)
 
@@ -206,8 +255,11 @@ this repo are the reviewed source of truth for what should be applied:
   approvals dismissed on new pushes, resolved conversations, and no
   force pushes or deletions. This is a solo-owner setup, so
   `required_approving_review_count` is `0`: a pull request is still
-  required, and the merge gate is the process above — QA PASS for the
-  exact current head SHA plus explicit owner approval.
+  required, and the merge gate is the process above — path review
+  evidence (Path A trusted QA PASS, or Path B maintainer verification of
+  an untouched external fix) for the exact current head SHA plus
+  explicit owner approval for that exact SHA. Branch protection itself
+  is unchanged by the two review paths.
 
   ```sh
   gh api --method PUT \
@@ -224,7 +276,7 @@ this repo are the reviewed source of truth for what should be applied:
   gh label create needs-repro --color C5DEF5 --description "Could not reproduce yet; more information needed" --force
   gh label create regression --color D93F0B --description "Previously working behavior broke" --force
   gh label create awaiting-qa --color D4C5F9 --description "Fix is ready for QA re-verification" --force
-  gh label create awaiting-owner-approval --color 5319E7 --description "QA passed; waiting for owner merge approval" --force
+  gh label create awaiting-owner-approval --color 5319E7 --description "Review evidence recorded for exact head SHA; waiting for owner merge approval" --force
   ```
 
 Create labels **before** merging the change that references them in issue
