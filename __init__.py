@@ -144,8 +144,19 @@ _UNTRUSTED = re.compile(
 )
 _DENY = re.compile(
     r"\b(?:not|do not|don['’]?t|never|not to|no need to)\s+(?:save|remember|store|record|retain|memorize)|"
-    r"\b(?:yaad|save|store|remember)\b[^.!?\n]{0,35}\b(?:mat|mt|na karna|(?:nahi|nhi)(?!\s+to\b))\b|"
-    r"\b(?:save|store|remember)\s+(?:nothing|none)\b|\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|karna|karna hai|karo|kro)\b|"
+    r"\b(?:yaad(?!\s+(?:rakhna|rakho|rakh lo|karo|kar lo)\s+ki\b)|save|store|remember)\b[^.!?\n]{0,35}\b(?:mat|mt|na karna|(?:nahi|nhi)(?!\s+to\b))\b|"
+    r"\b(?:save|store|remember)\s+(?:nothing|none)\b|"
+    r"\b(?:record|note|maintain|retain|memorize|preserve|capture|write|log|keep|likhna|likh\w*|dhyan)\b[^.!?\n]{0,35}\b(?:mat|mt|na karna|(?:nahi|nhi)(?!\s+to\b))\b|"
+    r"\b(?:do not|don['’]?t|never|not to)\s+(?:keep|write|note|record|log|capture|preserve)\s+(?:this|that|details|information)(?:\s+down)?\b|\bkeep\s+no\s+record\b|"
+    r"\b(?:ye|yeh|ye\s+sab|in\s+sab(?:\s+ko)?|in\s+baaton\s+ko|baaton\s+ko|isko|is\s+ko|ise|isey|isse|usko|us\s+ko|usse|unko|unhe|inhe|is\s+baat(?:\s+ko)?|ye\s+baat|baat\s+ko|is\s+cheez(?:\s+ko)?|cheez\s+ko|kuch(?:\s+bhi)?|sab\s+kuch|details|detail|information|info)\b[^.!?\n]{0,35}\b(?:mat|mt|nahi|nhi)\s+(?:bhi\s+)?(?:rakhna|rakho|karna\s+hai|karna|karo|kro|save|store|remember|record|note|likhna|likh\w*|yaad|retain|keep)\b|"
+    r"^\s*use\b[^.!?\n]{0,35}\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|karna\s+hai|karna|karo|kro)\b|"
+    r"^\s*(?:please\s+)?(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|karna\s+hai|karna|karo|kro)\b|"
+    r"\bmemory(?:\s+mein|\s+mai|\s+inside)\b[^.!?\n]{0,25}\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|rakh)\b|"
+    r"\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|rakh)\b[^.!?\n]{0,25}\bmemory\b|"
+    r"\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|karna\s+hai|karna|karo|kro)\b[^.!?\n]{0,20}\b(?:ye|yeh|isko|ise|isse|is\s+baat|details|information|kuch)\b|"
+    r"^\s*(?:please\s+)?(?:mat|mt|nahi|nhi)\s+(?:save|store|remember|record|note|likhna|likh\w*|yaad|retain|memorize|maintain)\b|"
+    r"\b(?:mat|mt|nahi|nhi)\b[^.!?\n]{0,20}?\b(?:ye|yeh|isko|ise|isse|usko|usse|is\s+baat|baat\s+ko|details|information|kuch)\b[^.!?\n]{0,20}?\b(?:save|store|remember|record|note|likhna|likh\w*|yaad|retain|memorize)\b|"
+    r"\b(?:mat|mt|nahi|nhi)\b[^.!?\n]{0,20}?\b(?:save|store|remember|record|note|likhna|likh\w*|yaad|retain|memorize)\b[^.!?\n]{0,20}?\b(?:ye|yeh|isko|ise|isse|usko|usse|is\s+baat|baat\s+ko|details|information|kuch)\b|"
     r"\b(?:mat|mt|nahi|nhi)\s+(?:save|yaad|store)|\boff the record\b|\bforget (?:this|that)\b|"
     + _UNTRUSTED.pattern,
     re.I | re.M | re.S,
@@ -180,7 +191,7 @@ class _Turn(NamedTuple):
 
 _MANUAL_SAVE = re.compile(
     r"^(?:(?:hey|please|can you|could you)[, ]+){0,2}(?:remember|yaad rakh(?:o|na| lo)?|save (?:my|this|that)|note kar lo)\b|"
-    r"^(?:mera|meri|mere)\b[^?\n]{1,100}\byaad (?:rakho|rakh lo)[.! ]*$",
+    r"^(?:mera|meri|mere)\b[^?\n]{1,100}\byaad (?:rakho|rakhna|rakh lo)[.! ]*$",
     re.I,
 )
 _TRIGGER = re.compile(
@@ -208,7 +219,7 @@ def _tokens(text: str) -> List[str]:
     """
     tokens: List[str] = []
     buf: List[str] = []
-    for ch in (text or "").lower():
+    for ch in unicodedata.normalize("NFC", text or "").lower():
         if ch != "_" and (ch.isalnum() or unicodedata.category(ch).startswith("M")):
             buf.append(ch)
         elif buf:
@@ -369,17 +380,32 @@ _SENSITIVE_FIELD = re.compile(
 
 def _contains_secret(text: str) -> bool:
     normalized = unicodedata.normalize("NFKC", text or "").replace('\\"', '"')
-    # Exempt explicit operational prose, never a configuration assignment.
+    # Only complete sentences qualify; never exempt an arbitrary field value.
     if re.fullmatch(
-        r"the secret is (?:consistency|patience|practice|persistence)[.!]?",
+        r"my (?:api key is stored (?:safely|in 1Password vault)|token is expired)[.!]?",
+        normalized,
+        re.I,
+    ):
+        return False
+    if re.fullmatch(
+        r"(?:remember: )?the secret is (?:consistency|patience|practice|persistence|discipline)[.!]?",
         normalized,
         re.I,
     ):
         return False
     normalized = re.sub(
         r"\b(?:api[_ -]?key|token|secret) is (?:(?:stored|kept) in (?:a |the )?(?:vault|password manager)|"
-        r"(?:rotated|refreshed|renewed|changed|updated|generated) (?:automatically|daily|weekly|every (?:hour|day|week|month)))"
+        r"(?:rotated|refreshed|renewed|changed|updated|generated) (?:automatically|daily|weekly|every (?:hour|day|week|month))|"
+        r"rotated on (?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays|weekdays|weekends)|"
+        r"valid for \d+ (?:seconds?|minutes?|hours?|days?|weeks?|months?))"
         r"(?=[. !]*$)",
+        "credential policy",
+        normalized,
+        flags=re.I,
+    )
+    normalized = re.sub(
+        r"\bpassword is required for (?:[a-z][a-z-]*\s+){0,2}"
+        r"(?:login|sign-in|signin|access|authentication)(?=[. !]*$)",
         "credential policy",
         normalized,
         flags=re.I,
@@ -390,6 +416,18 @@ def _contains_secret(text: str) -> bool:
         normalized,
         flags=re.I,
     )
+    # Only mask a final, explicitly labelled millisecond value. Keep scanning
+    # the rest of the note, and retain card-like values that pass Luhn.
+    stamp = re.search(r"\b(?:timestamp:|unix ms) (1[5-9][0-9]{11})[.!]?\Z", normalized, re.I)
+    if stamp:
+        digits = [int(d) for d in stamp[1]]
+        checksum = 0
+        for pos, d in enumerate(reversed(digits)):
+            if pos % 2 == 1:
+                d = 2 * d - 9 if 2 * d > 9 else 2 * d
+            checksum += d
+        if checksum % 10:
+            normalized = normalized[:stamp.start(1)]
     return bool(
         _SENSITIVE_FIELD.search(normalized)
         or _SECRET_RE.search(normalized)
@@ -528,7 +566,7 @@ class AigentxMemoryProvider(MemoryProvider):
         os.close(fd)
         db = sqlite3.connect(str(self._db_path), check_same_thread=False)
         try:
-            if db.execute("PRAGMA user_version").fetchone()[0] > 2:
+            if db.execute("PRAGMA user_version").fetchone()[0] > 3:
                 raise ValueError("Newer Aigentx database")
             if os.name == "posix":
                 self._db_path.chmod(0o600)
@@ -542,7 +580,8 @@ class AigentxMemoryProvider(MemoryProvider):
             db.execute("PRAGMA secure_delete=ON")
             db.execute("PRAGMA busy_timeout=5000")
             db.execute("BEGIN IMMEDIATE")
-            if db.execute("PRAGMA user_version").fetchone()[0] > 2:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version > 3:
                 raise ValueError("Newer Aigentx database")
             db.execute(
                 """CREATE TABLE IF NOT EXISTS facts (
@@ -575,6 +614,7 @@ class AigentxMemoryProvider(MemoryProvider):
                 ("verified_at", "TEXT"),
                 ("retired", "TEXT"),
                 ("canonical", "TEXT"),
+                ("other_builtin_kind", "TEXT"),
             ]:
                 if name not in columns:
                     db.execute(f"ALTER TABLE facts ADD COLUMN {name} {typ}")
@@ -584,6 +624,10 @@ class AigentxMemoryProvider(MemoryProvider):
             db.execute(
                 "CREATE INDEX IF NOT EXISTS canonical_fact ON facts(scope,canonical,setting) WHERE active=1"
             )
+            # Version 3 normalizes FTS bodies and aliases. Rebuild once inside
+            # this transaction, using the active-only repair path below.
+            if version < 3:
+                db.execute("DELETE FROM facts_fts")
             # Repair legacy/partial indexes without reactivating retired rows.
             db.execute(
                 "DELETE FROM facts_fts WHERE rowid NOT IN (SELECT id FROM facts WHERE active=1)"
@@ -599,7 +643,12 @@ class AigentxMemoryProvider(MemoryProvider):
                     _as_json_list(row["tags"]),
                     _as_json_list(row["entities"]),
                 )
-            db.execute("PRAGMA user_version=2")
+            # Legacy mirrors created before dual-origin tracking have no
+            # other_builtin_kind even when both native targets hold the text.
+            # Reconcile provenance from the committed native files (never
+            # import text that has no existing mirror).
+            self._reconcile_legacy_origins(db)
+            db.execute("PRAGMA user_version=3")
 
     def shutdown(self) -> None:
         with getattr(self, "_lock", threading.RLock()):
@@ -633,18 +682,9 @@ class AigentxMemoryProvider(MemoryProvider):
             )
 
     def backup_paths(self) -> list[str]:
-        with self._lock:
-            p = self._db_path
-            if self.mode == "private" or self._conn is None or not p:
-                return []
-        paths = [str(p)]
-        # In WAL mode recent commits live in -wal until checkpoint; a backup
-        # of only the .db file would silently miss (or corrupt) them.
-        for suffix in ("-wal", "-shm"):
-            companion = Path(str(p) + suffix)
-            if companion.exists():
-                paths.append(str(companion))
-        return paths
+        # The SDK asks only for state outside HERMES_HOME, even before
+        # initialization. Our SQLite database and sidecars are profile-local.
+        return []
 
     def system_prompt_block(self) -> str:
         if self.mode == "private":
@@ -726,6 +766,7 @@ class AigentxMemoryProvider(MemoryProvider):
         verified=False,
         turn=None,
         expected_id=None,
+        native_target=None,
     ) -> Dict[str, Any]:
         turn = turn or self._turn
         t = (text or "").strip()
@@ -783,6 +824,8 @@ class AigentxMemoryProvider(MemoryProvider):
             if turn.binding is not self._binding:
                 return {"error": "capture_blocked"}
             db.execute("BEGIN IMMEDIATE")
+            if native_target and self._native_contains(native_target, t) is not True:
+                return {"error": "native_entry_unconfirmed"}
             old = db.execute(
                 "SELECT * FROM facts WHERE active=1 AND scope=? AND setting=?",
                 (turn.scope, key),
@@ -828,7 +871,14 @@ class AigentxMemoryProvider(MemoryProvider):
                 )
             if same:
                 fid = same["id"]
+                # Keep one recall/FTS row, but remember both native origins.
+                if source == same["source"] == "builtin" and kind != same["kind"]:
+                    db.execute(
+                        "UPDATE facts SET other_builtin_kind=? WHERE id=?", (kind, fid)
+                    )
                 promote = same["source"] == "builtin" and source in ("agent", "user")
+                if promote:
+                    db.execute("UPDATE facts SET other_builtin_kind=NULL WHERE id=?", (fid,))
                 effective_kind = kind if promote else same["kind"]
                 changed = bool(promote or verified or due or external_id or tags or ent)
                 if changed:
@@ -902,9 +952,10 @@ class AigentxMemoryProvider(MemoryProvider):
         db.execute("UPDATE facts SET canonical=? WHERE id=?", (_canonical(text), fid))
         db.execute("DELETE FROM facts_fts WHERE rowid=?", (fid,))
         aliases = {term for e in entities for term in _alias_terms("".join(_tokens(e)))}
+        body = " ".join([text, *tags, *entities, *sorted(aliases)])
         db.execute(
             "INSERT INTO facts_fts(rowid,body) VALUES(?,?)",
-            (fid, " ".join([text, *tags, *entities, *sorted(aliases)])),
+            (fid, unicodedata.normalize("NFC", body)),
         )
 
     @staticmethod
@@ -1115,7 +1166,7 @@ class AigentxMemoryProvider(MemoryProvider):
                     automatic
                     and "schedule" in topics
                     and not re.search(
-                        r"\b(?:schedule|scheduler|timings?|timer|weekdays|hours|noon|midnight|rollover|mon|fri|daily|scheduling|weekly|chalu|chalta|baje|cron|monday|friday|band hota)\b|\d{1,2}:\d{2}\b",
+                        r"\b(?:schedule|scheduler|timings?|timer|stop|weekdays|hours|noon|midnight|rollover|mon|fri|daily|scheduling|weekly|chalu|chalta|baje|cron|monday|friday|band hota)\b|\d{1,2}:\d{2}\b",
                         body,
                         re.I,
                     )
@@ -1265,14 +1316,21 @@ class AigentxMemoryProvider(MemoryProvider):
                 or _contains_secret(text)
             ):
                 return
-            if not _TRIGGER.search(text) or re.search(
+            trigger = _TRIGGER.match(text)
+            if not trigger or re.search(
                 r"[?\n]|\b(?:kya|kaise|kab|remember to|tomorrow|aaj|today|for now|temporarily)\b",
                 text,
                 re.I,
             ):
                 return
-            payload = text[_TRIGGER.match(text).end() :].strip(" .!,:;")
-            if not payload or payload.lower() in {
+            payload = text[trigger.end() :].strip(" .!,:;").lower()
+            # A filler after a request may be a real name after "my name is".
+            request = trigger[0].lower()
+            if payload in {"bhai", "ye"} and ("yaad " in request or "note " in request):
+                return
+            if payload == "the" and request.endswith("i prefer"):
+                return
+            if not payload or payload in {
                 "it",
                 "that",
                 "this",
@@ -1289,20 +1347,104 @@ class AigentxMemoryProvider(MemoryProvider):
         except Exception:
             logger.exception("aigentx-memory sync_turn failed")
 
-    def _deactivate_by_text(self, text, target):
+    def _native_entry_set(self, target):
+        # Exact committed entries of one native target, or None when the
+        # file is missing/unreadable/linked. Read-only provenance check.
+        filename = {"user": "USER.md", "memory": "MEMORY.md"}.get(target)
+        if not filename or not self._db_path:
+            return None
+        path = self._db_path.parent / "memories" / filename
+        try:
+            if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+                return None
+            raw = path.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError):
+            return None
+        raw = raw.replace("\r\n", "\n").replace("\r", "\n")
+        return {item.strip() for item in raw.split("\n§\n") if item.strip()}
+
+    def _native_contains(self, target, text):
+        # Hermes scope versions identify content, not commit order. Check only
+        # the notified entry in the bound target, never import the snapshot.
+        # Call under BEGIN IMMEDIATE so competing mirrors serialize the check.
+        entries = self._native_entry_set(target)
+        if entries is None:
+            return None
+        entry = text.strip().replace("\r\n", "\n").replace("\r", "\n")
+        return entry in entries
+
+    def _reconcile_legacy_origins(self, db):
+        # Runs inside initialize's BEGIN IMMEDIATE transaction. Only rows
+        # that are already active builtin mirrors are touched, and only
+        # when the other native target demonstrably still holds the text.
+        # Legacy rows have no second origin; rows already reconciled by an
+        # earlier candidate may carry one. In both cases, if the primary
+        # origin is positively confirmed absent (its native file could be
+        # read and does not hold the text) while the other origin still
+        # demonstrably holds it, provenance moves to that sole remaining
+        # origin instead of keeping a stale primary. Missing/unreadable/
+        # linked files are unknown (None) and stay conservative: the
+        # second origin is recorded without dropping the primary.
+        rows = db.execute(
+            "SELECT id,kind,other_builtin_kind,text FROM facts WHERE active=1 "
+            "AND source='builtin' AND kind IN ('user_profile','memory_note')"
+        ).fetchall()
+        if not rows:
+            return
+        entries = {
+            "user": self._native_entry_set("user"),
+            "memory": self._native_entry_set("memory"),
+        }
+        kinds = {
+            "user_profile": ("memory", "memory_note"),
+            "memory_note": ("user", "user_profile"),
+        }
+        targets = {"user_profile": "user", "memory_note": "memory"}
+        for fid, kind, other_kind, text in rows:
+            other_target, expected_other = kinds[kind]
+            if other_kind is not None and other_kind != expected_other:
+                continue
+            stripped = (text or "").strip()
+            other_entries = entries[other_target]
+            if other_entries is None or stripped not in other_entries:
+                continue
+            primary_entries = entries[targets[kind]]
+            if primary_entries is not None and stripped not in primary_entries:
+                db.execute(
+                    "UPDATE facts SET kind=?,other_builtin_kind=NULL WHERE id=?",
+                    (other_kind or expected_other, fid),
+                )
+            elif other_kind is None:
+                db.execute(
+                    "UPDATE facts SET other_builtin_kind=? WHERE id=?",
+                    (expected_other, fid),
+                )
+
+    def _deactivate_by_text(self, text, target, *, versioned=False):
         # The upstream store is profile-wide. Retire only exact mirrors of
         # the same target, never promoted notes or another target's copy.
         with self._lock, self._conn as db:
             db.execute("BEGIN IMMEDIATE")
+            if versioned and self._native_contains(target, text) is not False:
+                return 0
+            kind = "user_profile" if target == "user" else "memory_note"
             rows = db.execute(
-                "SELECT id,text FROM facts WHERE active=1 AND source='builtin' AND kind=?",
-                ("user_profile" if target == "user" else "memory_note",),
+                """SELECT id,kind,other_builtin_kind FROM facts
+                   WHERE active=1 AND source='builtin' AND canonical=?
+                   AND (kind=? OR other_builtin_kind=?)""",
+                (_canonical(text), kind, kind),
             ).fetchall()
-            canonical = _canonical(text)
-            ids = [r[0] for r in rows if _canonical(r[1]) == canonical]
-            for i in ids:
-                self._retire(db, i, "forgotten")
-            return len(ids)
+            retired = 0
+            for fid, primary, other in rows:
+                if other:
+                    db.execute(
+                        "UPDATE facts SET kind=?,other_builtin_kind=NULL WHERE id=?",
+                        (other if primary == kind else primary, fid),
+                    )
+                else:
+                    self._retire(db, fid, "forgotten")
+                    retired += 1
+            return retired
 
     def on_memory_write(
         self,
@@ -1314,21 +1456,29 @@ class AigentxMemoryProvider(MemoryProvider):
         try:
             if getattr(self, "_conn", None) is None:
                 return
-            if self.mode != "smart" or self._agent_context != "primary":
+            if self.mode not in ("smart", "manual") or self._agent_context != "primary":
                 return
             meta = metadata if isinstance(metadata, dict) else {}
             turn = self._turn_context.get() or self._turn
             if turn.binding is not self._binding:
                 return
+            if target not in ("user", "memory"):
+                return
+            versioned = bool(meta.get("scope_version"))
             previous = meta.get("previous_content")
             if action in ("remove", "replace"):
                 gone = previous or (content if action == "remove" else "")
                 if gone:
-                    self._deactivate_by_text(str(gone), target)
+                    self._deactivate_by_text(str(gone), target, versioned=versioned)
+            # Manual mode still retires prior mirrors, but never captures
+            # native writes, even on a turn authorizing an explicit save.
+            if self.mode != "smart":
+                return
             if action in ("add", "replace") and content and not turn.blocked:
                 kind = "user_profile" if target == "user" else "memory_note"
                 result = self._add_fact(
-                    content, kind=kind, source="builtin", trust=0.9, turn=turn
+                    content, kind=kind, source="builtin", trust=0.9, turn=turn,
+                    native_target=target if versioned else None,
                 )
                 if "error" in result:
                     logger.info("Aigentx mirror skipped: %s", result["error"])

@@ -53,6 +53,10 @@ class Memory(unittest.TestCase):
                 self.call("remember", **args).get("error"), "secret_refused"
             )
 
+    def test_no_external_backup_paths(self):
+        self.assertEqual(ax.AigentxMemoryProvider().backup_paths(), [])
+        self.assertEqual(self.p.backup_paths(), [])
+
     def test_private(self):
         self.call("remember", text="Citrine computer")
         self.p = self.open(mode="private")
@@ -66,7 +70,7 @@ class Memory(unittest.TestCase):
     def test_private_reuse_drops_previous_profile(self):
         self.call("remember", text="Citrine computer")
         self.assertTrue(self.p.prefetch("Citrine computer"))
-        self.assertTrue(self.p.backup_paths())
+        self.assertEqual(self.p._db_path, self.home / "aigentx_memory.db")
         other = self.home / "private"
         self.p.initialize("private", hermes_home=other, mode="private")
         self.assertEqual(self.p.backup_paths(), [])
@@ -83,7 +87,7 @@ class Memory(unittest.TestCase):
         self.assertEqual(self.p.backup_paths(), [])
 
     def test_failed_schema_check_unbinds_database(self):
-        self.p._conn.execute("PRAGMA user_version=3")
+        self.p._conn.execute("PRAGMA user_version=4")
         with self.assertRaisesRegex(ValueError, "Newer Aigentx database"):
             self.p.initialize("newer", hermes_home=self.home)
         self.assertIn("error", self.call("list"))

@@ -32,6 +32,186 @@ class ProviderCase(unittest.TestCase):
 
 
 class Regression(ProviderCase):
+    def test_versioned_native_reversed_replace(self):
+        directory = self.home / "memories"
+        directory.mkdir(exist_ok=True)
+        old = "User prefers paper notebooks"
+        new = "User prefers digital notebooks"
+        (directory / "USER.md").write_text(new, encoding="utf-8")
+        self.p.on_memory_write(
+            "replace", "user", new, {"previous_content": old, "scope_version": "a"}
+        )
+        self.p.on_memory_write("add", "user", old, {"scope_version": "z"})
+        self.assertEqual([row["text"] for row in self.items()], [new])
+        self.assertFalse(self.p.prefetch("paper"))
+
+    def test_versioned_native_delayed_remove_after_readd(self):
+        directory = self.home / "memories"
+        directory.mkdir(exist_ok=True)
+        text = "Cobalt writing desk"
+        (directory / "MEMORY.md").write_text(
+            "Another entry\n§\n" + text, encoding="utf-8"
+        )
+        self.p.on_memory_write("add", "memory", text, {"scope_version": "z"})
+        self.p.on_memory_write(
+            "remove", "memory", "", {"previous_content": text, "scope_version": "a"}
+        )
+        self.assertEqual([row["text"] for row in self.items()], [text])
+
+    def test_manual_native_retirement_without_capture(self):
+        old = "User prefers paper notebooks"
+        note = "Cobalt writing desk"
+        promoted = "Ruby fountain pen"
+        self.p.on_memory_write("add", "user", old)
+        self.p.on_memory_write("add", "memory", note)
+        self.p.on_memory_write("add", "memory", promoted)
+        self.save(promoted)
+        self.open(mode="manual")
+        self.p.on_memory_write("remove", "user", "", {"previous_content": old})
+        self.p.on_turn_start(1, "Remember that I prefer digital notebooks")
+        self.p.on_memory_write(
+            "replace", "memory", "Birch writing desk", {"previous_content": note}
+        )
+        self.p.on_memory_write("add", "user", "User prefers digital notebooks")
+        self.p.on_memory_write("remove", "memory", promoted)
+        self.open(mode="smart")
+        self.assertEqual([row["text"] for row in self.items()], [promoted])
+        self.assertFalse(self.p.prefetch("paper notebooks"))
+    def test_dual_native_origins(self):
+        text = "User prefers Cobalt pens"
+        for first, second, remaining in (
+            ("user", "memory", "memory_note"),
+            ("memory", "user", "user_profile"),
+        ):
+            with self.subTest(first=first):
+                self.p.on_memory_write("add", first, text)
+                self.p.on_memory_write("add", second, text)
+                self.assertEqual(len(self.items()), 1)
+                self.open()
+                self.p.on_memory_write("remove", first, text)
+                self.assertIn(text, self.p.prefetch("Cobalt pens"))
+                self.assertEqual(self.items()[0]["kind"], remaining)
+                self.p.on_memory_write("remove", second, text)
+                self.assertFalse(self.items())
+                self.assertFalse(self.p.prefetch("Cobalt pens"))
+
+    def test_dual_native_replace_and_promotion(self):
+        text = "User prefers Cobalt pens"
+        for target in ("user", "memory"):
+            self.p.on_memory_write("add", target, text)
+        self.p.on_memory_write(
+            "replace", "user", "User prefers Ruby pens", {"previous_content": text}
+        )
+        self.assertEqual(len(self.items()), 2)
+        self.assertTrue(self.call("remember", text=text)["promoted"])
+        self.p.on_memory_write("remove", "memory", text)
+        self.assertIn(text, self.p.prefetch("Cobalt pens"))
+
+    def test_legacy_dual_origin_reconciled_on_open(self):
+        # Profiles upgraded from base have a single mirror row with no
+        # second origin recorded, even when both native targets hold the text.
+        text = "User prefers Cobalt pens"
+        directory = self.home / "memories"
+        directory.mkdir(exist_ok=True)
+        (directory / "USER.md").write_text(text, encoding="utf-8")
+        (directory / "MEMORY.md").write_text(text, encoding="utf-8")
+        self.p.on_memory_write("add", "user", text)
+        with self.p._conn as db:
+            db.execute("UPDATE facts SET other_builtin_kind=NULL WHERE active=1")
+        self.open()  # candidate reopen must reconcile legacy provenance
+        self.p.on_memory_write("remove", "user", text)
+        self.assertEqual(
+            [(r["text"], r["kind"]) for r in self.items()], [(text, "memory_note")]
+        )
+        self.p.on_memory_write("remove", "memory", text)
+        self.assertFalse(self.items())
+
+    def test_legacy_single_origin_not_reconciled(self):
+        text = "User prefers Cobalt pens"
+        directory = self.home / "memories"
+        directory.mkdir(exist_ok=True)
+        (directory / "USER.md").write_text(text, encoding="utf-8")
+        (directory / "MEMORY.md").write_text("Unrelated entry", encoding="utf-8")
+        self.p.on_memory_write("add", "user", text)
+        with self.p._conn as db:
+            db.execute("UPDATE facts SET other_builtin_kind=NULL WHERE active=1")
+        self.open()
+        self.p.on_memory_write("remove", "user", text)
+        self.assertFalse(self.items())
+
+    def test_legacy_primary_absent_swaps_to_remaining_origin(self):
+        # Base state left by a manual-mode removal (#5): a stale primary
+        # mirror whose primary native entry is gone, while the other
+        # target still holds the text. On upgrade the provenance must move
+        # to the remaining origin, so removing it retires the mirror.
+        text = "User prefers Cobalt pens"
+        for primary, remaining_target, remaining_kind in (
+            ("user", "memory", "memory_note"),
+            ("memory", "user", "user_profile"),
+        ):
+            with self.subTest(primary=primary):
+                directory = self.home / "memories"
+                directory.mkdir(exist_ok=True)
+                (directory / "USER.md").write_text(
+                    text if remaining_target == "user" else "Unrelated entry",
+                    encoding="utf-8",
+                )
+                (directory / "MEMORY.md").write_text(
+                    text if remaining_target == "memory" else "Unrelated entry",
+                    encoding="utf-8",
+                )
+                self.p.on_memory_write("add", primary, text)
+                with self.p._conn as db:
+                    db.execute(
+                        "UPDATE facts SET other_builtin_kind=NULL WHERE active=1"
+                    )
+                self.open()  # candidate reopen must swap stale primary
+                self.assertEqual(
+                    [(r["text"], r["kind"]) for r in self.items()],
+                    [(text, remaining_kind)],
+                )
+                self.p.on_memory_write("remove", remaining_target, text)
+                self.assertFalse(self.items())
+                self.assertFalse(self.p.prefetch("Cobalt pens"))
+
+    def test_legacy_primary_absent_already_dual_swaps(self):
+        # A row already reconciled by an earlier candidate (second origin
+        # recorded, stale primary kept) must also collapse to the sole
+        # demonstrable origin on the next open.
+        text = "User prefers Cobalt pens"
+        directory = self.home / "memories"
+        directory.mkdir(exist_ok=True)
+        (directory / "USER.md").write_text("Unrelated entry", encoding="utf-8")
+        (directory / "MEMORY.md").write_text(text, encoding="utf-8")
+        self.p.on_memory_write("add", "user", text)
+        with self.p._conn as db:
+            db.execute(
+                "UPDATE facts SET other_builtin_kind='memory_note' WHERE active=1"
+            )
+        self.open()
+        self.assertEqual(
+            [(r["text"], r["kind"]) for r in self.items()], [(text, "memory_note")]
+        )
+        self.p.on_memory_write("remove", "memory", text)
+        self.assertFalse(self.items())
+
+    def test_legacy_primary_unknown_keeps_primary(self):
+        # Primary file missing/unreadable is unknown, not positively
+        # absent: keep the primary and record the second origin, so
+        # removing the second target falls back to the primary mirror.
+        text = "User prefers Cobalt pens"
+        directory = self.home / "memories"
+        directory.mkdir(exist_ok=True)
+        (directory / "MEMORY.md").write_text(text, encoding="utf-8")
+        self.p.on_memory_write("add", "user", text)
+        with self.p._conn as db:
+            db.execute("UPDATE facts SET other_builtin_kind=NULL WHERE active=1")
+        self.open()
+        self.p.on_memory_write("remove", "memory", text)
+        self.assertEqual(
+            [(r["text"], r["kind"]) for r in self.items()], [(text, "user_profile")]
+        )
+
     def test_null_optional_arguments_use_defaults(self):
         fields = ("key", "kind", "tags", "entities", "verified", "review_days")
         for field in fields:
@@ -225,6 +405,64 @@ class Regression(ProviderCase):
         self.p.on_memory_write("remove", "user", "Old notebook")
         self.p.on_session_switch("a", agent_workspace="a")
         self.assertFalse(self.items())
+
+    def test_hinglish_negative_preferences_allowed(self):
+        for q in [
+            "Ab se emojis use mat karo",
+            "Aage se force push mat karna",
+            "Yaad rakhna ki emojis use mat karo",
+            "Yaad rakhna ki production pe direct push nahi karna hai",
+            "Mera response lamba nahi rakhna",
+        ]:
+            with self.subTest(q=q):
+                self.p.on_turn_start(1, q)
+                res = self.call("remember", text=q)
+                self.assertIn("id", res, res)
+        for denied in [
+            "Yaad mat rakhna",
+            "Yaad rakho mat demo",
+            "Save mat karo",
+            "Remember this. Nahi save karna",
+            "Isse record mat karna",
+            "Isko record mat karo",
+            "Ye note mat karna",
+            "Is baat ko likh ke mat rakhna",
+            "Ye details kahin nahi rakhna",
+            "Record nahi karna isko",
+            "Note nahi karna ye baat",
+            "Isse dhyan mat rakhna",
+            "Yaad rakhna ki ye nahi rakhna hai",
+            "Don't keep this in memory",
+            "Keep no record of this",
+            "Ise nahi rakhna hai",
+            "Isse mat karo",
+            "Use mat rakhna",
+            "Us ko mat rakhna",
+            "Kuch bhi nahi rakhna",
+            "Sab kuch nahi karna hai",
+            "In baaton ko nahi rakhna",
+            "Is cheez ko mat karo",
+            "Ye mat karo",
+            "Isko nahi karna hai",
+            "Details mat karo",
+            "Mat rakhna",
+            "Nahi karna isko",
+            "Mat isko record karna",
+            "Mat record karna isko",
+            "Retain mat karna isko",
+            "Write mat karna ye",
+            "Preserve mat karo isse",
+            "Don't write this down",
+            "Do not log this",
+            "Never preserve this",
+            "Mera synthetic secret memory mein mat rakho",
+            "Meri baat memory mein mat rakhna",
+            "Mera naam memory mein nahi rakhna",
+            "Memory mein mat rakhna",
+        ]:
+            with self.subTest(denied=denied):
+                self.p.on_turn_start(2, denied)
+                self.assertIn("error", self.call("remember", text="Should stay blocked"))
 
     def test_prefetch_keeps_sync_turn_fact_alongside_entity_match(self):
         self.save("Atlas runs on port 8080", entities=["Atlas"])
