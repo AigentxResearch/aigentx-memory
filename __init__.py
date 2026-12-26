@@ -1096,13 +1096,19 @@ class AigentxMemoryProvider(MemoryProvider):
                     + 2 * len(common) / max(1, len(words))
                     + 0.1 * f["trust"]
                 )
-                f.update(score=round(score, 3), reason=reason, _entity=entity)
+                f.update(
+                    score=round(score, 3),
+                    reason=reason,
+                    _entity=entity,
+                    _specific=len(specific),
+                )
                 hits.append(f)
             if any(h["_entity"] == 2 for h in hits):
                 hits = [
                     h
                     for h in hits
-                    if h["_entity"] == 2 or (not automatic and not h["_entity"])
+                    if h["_entity"] == 2
+                    or (not h["_entity"] and (not automatic or h["_specific"] >= 2))
                 ]
             hits.sort(key=lambda h: (h["score"], h["id"]), reverse=True)
             return hits[: max(1, min(20, int(limit)))]

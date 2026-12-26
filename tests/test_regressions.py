@@ -201,3 +201,13 @@ class Regression(ProviderCase):
         self.p.on_memory_write("remove", "user", "Old notebook")
         self.p.on_session_switch("a", agent_workspace="a")
         self.assertFalse(self.items())
+
+    def test_prefetch_keeps_sync_turn_fact_alongside_entity_match(self):
+        self.save("Atlas runs on port 8080", entities=["Atlas"])
+        self.save("Atlass mirror note", entities=["Atlass"])
+        q = "Remember that Atlas deploys to staging.atlas.example"
+        self.p.on_turn_start(1, q)
+        self.p.sync_turn(q, "", session_id="one")
+        prefetched = self.p.prefetch("What is Atlas staging deployment URL?")
+        self.assertIn("staging.atlas.example", prefetched)
+        self.assertNotIn("Atlass mirror note", prefetched)
