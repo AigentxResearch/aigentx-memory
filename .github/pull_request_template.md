@@ -34,7 +34,7 @@
 - [ ] Original bug reproduced on `main` with synthetic data
 - [ ] Fix verified: regression test fails on `main`, passes on this head
 - [ ] All 9/9 required CI checks green on the exact head SHA
-- [ ] Provenance checked: fork author is genuinely separate, and no commit in this PR was authored/committed by the maintainer (maintainer did not alter the fix)
+- [ ] Provenance checked: fork author is genuinely separate from the verifying maintainer (a fork authored via the trusted QA account's contributor identity counts, provided that identity supplies no QA evidence on this PR), no commit in this PR was authored/committed by the maintainer (maintainer did not alter the fix), and the evidence author is not the PR author (no self-verification)
 - Tested commit (full SHA): <!-- e.g. 0123456789abcdef... -->
 - Maintainer verification comment (first line `MAINTAINER VERIFIED @ <full-sha>`): <!-- link -->
 
