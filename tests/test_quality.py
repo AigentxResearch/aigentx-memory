@@ -91,6 +91,9 @@ class Quality(ProviderCase):
             "My token is expired",
             "The secret is discipline",
             "Remember: the secret is consistency",
+            "My API key is rotated on Mondays",
+            "The token is valid for 24 hours",
+            "Password is required for staging login",
         ]:
             with self.subTest(text=text):
                 self.p.on_turn_start(1, text)
@@ -115,6 +118,13 @@ class Quality(ProviderCase):
             "Remember: the secret is consistency and more",
             "password=example; My token is expired",
             "token=example; Unix ms 1766647963000",
+            "My API key is rotated on Mondays123",
+            "My API key is rotated on Mondays with value abcdef12",
+            "The token is valid for 24 hours123",
+            "The token is valid for 24 hours with code abc12345",
+            "Password is required for staging login123",
+            "Password is required for staging login with value hunter2xyz99",
+            "Password is required for hunter2xyz99 login",
         ]:
             with self.subTest(text=text):
                 self.p.on_turn_start(1, text)

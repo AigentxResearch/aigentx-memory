@@ -384,8 +384,17 @@ def _contains_secret(text: str) -> bool:
         return False
     normalized = re.sub(
         r"\b(?:api[_ -]?key|token|secret) is (?:(?:stored|kept) in (?:a |the )?(?:vault|password manager)|"
-        r"(?:rotated|refreshed|renewed|changed|updated|generated) (?:automatically|daily|weekly|every (?:hour|day|week|month)))"
+        r"(?:rotated|refreshed|renewed|changed|updated|generated) (?:automatically|daily|weekly|every (?:hour|day|week|month))|"
+        r"rotated on (?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays|weekdays|weekends)|"
+        r"valid for \d+ (?:seconds?|minutes?|hours?|days?|weeks?|months?))"
         r"(?=[. !]*$)",
+        "credential policy",
+        normalized,
+        flags=re.I,
+    )
+    normalized = re.sub(
+        r"\bpassword is required for (?:[a-z][a-z-]*\s+){0,2}"
+        r"(?:login|sign-in|signin|access|authentication)(?=[. !]*$)",
         "credential policy",
         normalized,
         flags=re.I,
