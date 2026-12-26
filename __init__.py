@@ -1045,6 +1045,7 @@ class AigentxMemoryProvider(MemoryProvider):
             )
             hits = []
             matches = {}
+            exact_entity_tokens = set()
             for row in rows:
                 f = self._fact_dict(row)
                 if f.get("protected") or automatic and f["needs_review"]:
@@ -1054,6 +1055,10 @@ class AigentxMemoryProvider(MemoryProvider):
                     if e not in matches:
                         matches[e] = _entity_match(e, tokens)
                 entity = max((matches[e] for e in es), default=0)
+                if entity == 2:
+                    for e in es:
+                        if matches[e] == 2:
+                            exact_entity_tokens.update(_tokens(e))
                 body = " ".join([f["text"], *f["tags"], *es])
                 common = words.intersection(_tokens(body))
                 specific = common - _GENERIC_TOKENS
@@ -1104,11 +1109,23 @@ class AigentxMemoryProvider(MemoryProvider):
                 )
                 hits.append(f)
             if any(h["_entity"] == 2 for h in hits):
+                def _mentions_exact_entity(h):
+                    body = " ".join([h["text"], *h["tags"], *h["entities"]])
+                    return bool(
+                        exact_entity_tokens.intersection(_tokens(body))
+                    )
+
                 hits = [
                     h
                     for h in hits
                     if h["_entity"] == 2
-                    or (not h["_entity"] and (not automatic or h["_specific"] >= 2))
+                    or (
+                        not h["_entity"]
+                        and (
+                            not automatic
+                            or (h["_specific"] >= 2 and _mentions_exact_entity(h))
+                        )
+                    )
                 ]
             hits.sort(key=lambda h: (h["score"], h["id"]), reverse=True)
             return hits[: max(1, min(20, int(limit)))]

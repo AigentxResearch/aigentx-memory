@@ -211,3 +211,24 @@ class Regression(ProviderCase):
         prefetched = self.p.prefetch("What is Atlas staging deployment URL?")
         self.assertIn("staging.atlas.example", prefetched)
         self.assertNotIn("Atlass mirror note", prefetched)
+
+    def test_prefetch_mixed_entity_corpus_keeps_atlas_fact(self):
+        self.save("Atlas runs on port 8080", entities=["Atlas"])
+        turn = 0
+        for name in ("Bravo", "Charlie", "Delta", "Echo", "Foxtrot"):
+            turn += 1
+            note = (
+                f"Remember that {name} staging deployment URL is "
+                f"{name.lower()}-staging.example"
+            )
+            self.p.on_turn_start(turn, note)
+            self.p.sync_turn(note, "", session_id="one")
+        turn += 1
+        q = "Remember that Atlas deploys to staging.atlas.example"
+        self.p.on_turn_start(turn, q)
+        self.p.sync_turn(q, "", session_id="one")
+        prefetched = self.p.prefetch("What is Atlas staging deployment URL?")
+        self.assertIn("Atlas runs on port 8080", prefetched)
+        self.assertIn("staging.atlas.example", prefetched)
+        for name in ("Bravo", "Charlie", "Delta", "Echo", "Foxtrot"):
+            self.assertNotIn(f"{name.lower()}-staging.example", prefetched)
