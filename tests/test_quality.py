@@ -103,6 +103,56 @@ class Quality(ProviderCase):
         self.p.sync_turn("I prefer Vim", "")
         self.assertEqual(len(self.items()), 1)
 
+    def test_operational_notes(self):
+        for text in [
+            "Build started at Unix ms 1766647963000",
+            "timestamp: 1766647963000",
+            "My API key is stored in 1Password vault",
+            "My API key is stored safely",
+            "My token is expired",
+            "The secret is discipline",
+            "Remember: the secret is consistency",
+            "My API key is rotated on Mondays",
+            "The token is valid for 24 hours",
+            "Password is required for staging login",
+        ]:
+            with self.subTest(text=text):
+                self.p.on_turn_start(1, text)
+                blocked = self.p._turn.blocked
+                self.p.on_turn_start(2, "Remember this")
+                result = self.call("remember", text=text)
+                self.assertEqual((blocked, result.get("error")), (False, None))
+                self.assertIn("id", result)
+
+    def test_operational_notes_do_not_hide_sensitive_values(self):
+        for text in [
+            "1766647963000",
+            "timestamp: 1766647963000123",
+            "timestamp: 1766647963000-123",
+            "timestamp: 1766647963003",
+            "My token is expired123",
+            "My token is expired with a value",
+            "token=expired",
+            "My API key is stored safely: example",
+            "My API key is stored in unknown vault",
+            "The secret is discipline123",
+            "Remember: the secret is consistency and more",
+            "password=example; My token is expired",
+            "token=example; Unix ms 1766647963000",
+            "My API key is rotated on Mondays123",
+            "My API key is rotated on Mondays with value abcdef12",
+            "The token is valid for 24 hours123",
+            "The token is valid for 24 hours with code abc12345",
+            "Password is required for staging login123",
+            "Password is required for staging login with value hunter2xyz99",
+            "Password is required for hunter2xyz99 login",
+        ]:
+            with self.subTest(text=text):
+                self.p.on_turn_start(1, text)
+                self.assertTrue(self.p._turn.blocked)
+                self.p.on_turn_start(2, "Remember this")
+                self.assertEqual(self.call("remember", text=text).get("error"), "secret_refused")
+
     def test_benign(self):
         for q in [
             "Remember my editor is Neovim, nahi to slow lagta hai",
