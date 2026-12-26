@@ -476,6 +476,7 @@ class AigentxMemoryProvider(MemoryProvider):
         # Safe defaults so prefetch/tools before initialize() degrade
         # cleanly instead of raising AttributeError.
         self._conn: Optional[sqlite3.Connection] = None
+        self._init_error = None
         self._lock = threading.RLock()
         self._last_prefetch_count = 0
         self._session_chars = 0
@@ -508,9 +509,17 @@ class AigentxMemoryProvider(MemoryProvider):
             self.shutdown()
             try:
                 self._initialize(session_id, **kwargs)
-            except Exception:
-                # Even a failed schema migration can leave a live connection.
+            except Exception as exc:
+                # Hermes can still dispatch tools after a failed startup. Keep
+                # only a diagnostic category, never paths or SQLite messages.
                 self.shutdown()
+                name = getattr(exc, "sqlite_errorname", "") or ""
+                if name.startswith("SQLITE_IOERR"):
+                    self._init_error = "storage_io_error"
+                elif name == "SQLITE_CORRUPT_VTAB":
+                    self._init_error = "index_corrupt"
+                else:
+                    self._init_error = "initialization_failed"
                 raise
 
     def _initialize(self, session_id: str, **kwargs) -> None:
@@ -583,6 +592,11 @@ class AigentxMemoryProvider(MemoryProvider):
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version > 3:
                 raise ValueError("Newer Aigentx database")
+            # Never manufacture an empty source table over an existing index.
+            if not db.execute("PRAGMA table_info(facts)").fetchone() and (
+                version or db.execute("PRAGMA table_info(facts_fts)").fetchone()
+            ):
+                raise sqlite3.DatabaseError("Missing facts table")
             db.execute(
                 """CREATE TABLE IF NOT EXISTS facts (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -624,9 +638,12 @@ class AigentxMemoryProvider(MemoryProvider):
             db.execute(
                 "CREATE INDEX IF NOT EXISTS canonical_fact ON facts(scope,canonical,setting) WHERE active=1"
             )
+            # Matching row IDs don't prove the FTS segment pages are readable.
+            # Check before even deleting old entries during a v2 upgrade.
+            rebuilt = self._check_search_index(db)
             # Version 3 normalizes FTS bodies and aliases. Rebuild once inside
             # this transaction, using the active-only repair path below.
-            if version < 3:
+            if version < 3 and not rebuilt:
                 db.execute("DELETE FROM facts_fts")
             # Repair legacy/partial indexes without reactivating retired rows.
             db.execute(
@@ -649,10 +666,35 @@ class AigentxMemoryProvider(MemoryProvider):
             # import text that has no existing mirror).
             self._reconcile_legacy_origins(db)
             db.execute("PRAGMA user_version=3")
+            if rebuilt:
+                db.execute("INSERT INTO facts_fts(facts_fts) VALUES('integrity-check')")
+                if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                    raise sqlite3.DatabaseError("Database check failed after index repair")
+        if rebuilt:
+            logger.warning("Aigentx rebuilt the search index from active facts")
+
+    @staticmethod
+    def _check_search_index(db):
+        """Reset only a damaged derived index, inside the startup transaction."""
+        try:
+            db.execute("INSERT INTO facts_fts(facts_fts) VALUES('integrity-check')")
+            return False
+        except sqlite3.DatabaseError as exc:
+            # Never treat generic corruption, busy, disk or I/O errors as FTS damage.
+            if getattr(exc, "sqlite_errorname", None) != "SQLITE_CORRUPT_VTAB" or not db.in_transaction:
+                raise
+            if db.execute("PRAGMA integrity_check(facts)").fetchone()[0] != "ok":
+                raise sqlite3.DatabaseError("Facts failed integrity check") from exc
+            # DELETE itself may need the missing segment. Recreate this virtual
+            # table only; the normal backfill uses the authoritative facts table.
+            db.execute("DROP TABLE facts_fts")
+            db.execute("CREATE VIRTUAL TABLE facts_fts USING fts5(body)")
+            return True
 
     def shutdown(self) -> None:
         with getattr(self, "_lock", threading.RLock()):
             self._db_path = None
+            self._init_error = None
             self._last_prefetch_count = 0
             conn = getattr(self, "_conn", None)
             if conn is not None:
@@ -1610,7 +1652,7 @@ class AigentxMemoryProvider(MemoryProvider):
             db = self._conn
             if db is None:
                 return {
-                    "error": getattr(self, "settings_error", None) or "not_initialized",
+                    "error": self._init_error or getattr(self, "settings_error", None) or "not_initialized",
                     "mode": self.mode,
                 }
             totals = db.execute(
@@ -1704,7 +1746,7 @@ class AigentxMemoryProvider(MemoryProvider):
             ):
                 return json.dumps({"error": "invalid_input"})
         if getattr(self, "_conn", None) is None:
-            return json.dumps({"error": "not_initialized"})
+            return json.dumps({"error": self._init_error or "not_initialized"})
         try:
             if tool_name == "aigentx_health":
                 return json.dumps(self.health())
