@@ -1,5 +1,5 @@
 name: aigentx-memory
-version: "0.2.2"
+version: "0.2.3"
 description: "Local SQLite memory with Smart capture, scoped recall, review dates and versioned settings. No external services."
 author: aigentx
 license: MIT
