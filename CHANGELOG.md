@@ -3,6 +3,24 @@
 All notable changes to Aigentx Memory are documented here.
 Version numbers follow the plugin version in `plugin.yaml`.
 
+## [0.2.4] - 2026-12-27
+
+### Fixed
+
+- Startup now checks the FTS5 search index on reopen and during upgrades.
+  If SQLite reports a damaged virtual table and the source facts pass
+  integrity checks, the plugin rebuilds the index from active facts.
+  Retired versions stay out of search but remain available in history.
+- Missing source data and I/O errors stop recovery rather than silently
+  creating an empty store. Startup errors identify the failure category.
+
+### Documentation
+
+- Updated the installation, pinned upgrade and backup examples, added a
+  console demo, and clarified contributor review instructions.
+
+No schema change from 0.2.3. No new tools or dependencies.
+
 ## [0.2.3] - 2026-12-26
 
 Bug-fix release. No new tools, hooks or configuration. Existing memory
