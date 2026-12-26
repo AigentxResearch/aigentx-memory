@@ -137,7 +137,8 @@ def main():
             result["scope"] = p.scope
             if not workspace and not a.global_only:
                 result["hint"] = (
-                    "Use scopes to inspect counts, --workspace /project/path for project facts or --global for global facts."
+                    "Use scopes to inspect counts, --workspace /project/path for project facts or --global for global facts. "
+                    "For CLI sessions that supplied only the generic workspace, try --workspace hermes."
                 )
         if result.get("error") == "not_found":
             result["hint"] = "Select the owning scope with --workspace or --global."
