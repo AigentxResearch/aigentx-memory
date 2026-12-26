@@ -104,12 +104,14 @@ def main():
             if history.get("error") == "not_found":
                 parser.error(_SCOPE_HINT)
             old = history.get("results", [])
-            item = next((v for v in old if v["id"] == a.id and v.get("key")), None)
+            item = next((v for v in old if v["id"] == a.id and v.get("key") and v.get("scope") == p.scope), None)
             if any(v.get("protected") and v["id"] == a.id for v in old):
                 parser.error(
                     "Protected content cannot be edited. Use forget or confirmed purge by ID."
                 )
             if not item:
+                if any(v["id"] == a.id for v in old):
+                    parser.error(_SCOPE_HINT)
                 parser.error("Editing requires an active keyed setting")
             print(
                 "New full fact (review date retained unless overridden; changed values need fresh verification): ",
