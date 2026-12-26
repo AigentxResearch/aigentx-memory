@@ -219,6 +219,17 @@ class Regression(ProviderCase):
             "Yaad rakho mat demo",
             "Save mat karo",
             "Remember this. Nahi save karna",
+            "Isse record mat karna",
+            "Isko record mat karo",
+            "Ye note mat karna",
+            "Is baat ko likh ke mat rakhna",
+            "Ye details kahin nahi rakhna",
+            "Record nahi karna isko",
+            "Note nahi karna ye baat",
+            "Isse dhyan mat rakhna",
+            "Yaad rakhna ki ye nahi rakhna hai",
+            "Don't keep this in memory",
+            "Keep no record of this",
         ]:
             with self.subTest(denied=denied):
                 self.p.on_turn_start(2, denied)

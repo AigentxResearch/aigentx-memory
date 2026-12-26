@@ -146,6 +146,9 @@ _DENY = re.compile(
     r"\b(?:not|do not|don['’]?t|never|not to|no need to)\s+(?:save|remember|store|record|retain|memorize)|"
     r"\b(?:yaad(?!\s+(?:rakhna|rakho|rakh lo)\s+ki\b)|save|store|remember)\b[^.!?\n]{0,35}\b(?:mat|mt|na karna|(?:nahi|nhi)(?!\s+to\b))\b|"
     r"\b(?:save|store|remember)\s+(?:nothing|none)\b|"
+    r"\b(?:record|note|maintain|likhna|likh|likha|dhyan)\b[^.!?\n]{0,35}\b(?:mat|mt|na karna|(?:nahi|nhi)(?!\s+to\b))\b|"
+    r"\b(?:do not|don['’]?t|never|not to)\s+keep\s+(?:this|that)\b|\bkeep\s+no\s+record\b|"
+    r"\b(?:ye|yeh|isko|is\s+baat(?:\s+ko)?|baat\s+ko|details|information)\b[^.!?\n]{0,35}\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho)\b|"
     r"\b(?:mat|mt|nahi|nhi)\s+(?:save|yaad|store)|\boff the record\b|\bforget (?:this|that)\b|"
     + _UNTRUSTED.pattern,
     re.I | re.M | re.S,
