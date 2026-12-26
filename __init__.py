@@ -737,6 +737,7 @@ class AigentxMemoryProvider(MemoryProvider):
         verified=False,
         turn=None,
         expected_id=None,
+        native_target=None,
     ) -> Dict[str, Any]:
         turn = turn or self._turn
         t = (text or "").strip()
@@ -794,6 +795,8 @@ class AigentxMemoryProvider(MemoryProvider):
             if turn.binding is not self._binding:
                 return {"error": "capture_blocked"}
             db.execute("BEGIN IMMEDIATE")
+            if native_target and self._native_contains(native_target, t) is not True:
+                return {"error": "native_entry_unconfirmed"}
             old = db.execute(
                 "SELECT * FROM facts WHERE active=1 AND scope=? AND setting=?",
                 (turn.scope, key),
@@ -1324,6 +1327,16 @@ class AigentxMemoryProvider(MemoryProvider):
         raw = raw.replace("\r\n", "\n").replace("\r", "\n")
         return {item.strip() for item in raw.split("\n§\n") if item.strip()}
 
+    def _native_contains(self, target, text):
+        # Hermes scope versions identify content, not commit order. Check only
+        # the notified entry in the bound target, never import the snapshot.
+        # Call under BEGIN IMMEDIATE so competing mirrors serialize the check.
+        entries = self._native_entry_set(target)
+        if entries is None:
+            return None
+        entry = text.strip().replace("\r\n", "\n").replace("\r", "\n")
+        return entry in entries
+
     def _reconcile_legacy_origins(self, db):
         # Runs inside initialize's BEGIN IMMEDIATE transaction. Only rows
         # that are already active builtin mirrors are touched, and only
@@ -1371,11 +1384,13 @@ class AigentxMemoryProvider(MemoryProvider):
                     (expected_other, fid),
                 )
 
-    def _deactivate_by_text(self, text, target):
+    def _deactivate_by_text(self, text, target, *, versioned=False):
         # The upstream store is profile-wide. Retire only exact mirrors of
         # the same target, never promoted notes or another target's copy.
         with self._lock, self._conn as db:
             db.execute("BEGIN IMMEDIATE")
+            if versioned and self._native_contains(target, text) is not False:
+                return 0
             kind = "user_profile" if target == "user" else "memory_note"
             rows = db.execute(
                 """SELECT id,kind,other_builtin_kind FROM facts
@@ -1411,11 +1426,14 @@ class AigentxMemoryProvider(MemoryProvider):
             turn = self._turn_context.get() or self._turn
             if turn.binding is not self._binding:
                 return
+            if target not in ("user", "memory"):
+                return
+            versioned = bool(meta.get("scope_version"))
             previous = meta.get("previous_content")
             if action in ("remove", "replace"):
                 gone = previous or (content if action == "remove" else "")
                 if gone:
-                    self._deactivate_by_text(str(gone), target)
+                    self._deactivate_by_text(str(gone), target, versioned=versioned)
             # Manual mode still retires prior mirrors, but never captures
             # native writes, even on a turn authorizing an explicit save.
             if self.mode != "smart":
@@ -1423,7 +1441,8 @@ class AigentxMemoryProvider(MemoryProvider):
             if action in ("add", "replace") and content and not turn.blocked:
                 kind = "user_profile" if target == "user" else "memory_note"
                 result = self._add_fact(
-                    content, kind=kind, source="builtin", trust=0.9, turn=turn
+                    content, kind=kind, source="builtin", trust=0.9, turn=turn,
+                    native_target=target if versioned else None,
                 )
                 if "error" in result:
                     logger.info("Aigentx mirror skipped: %s", result["error"])
