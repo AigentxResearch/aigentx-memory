@@ -2,7 +2,7 @@
 
 **A local memory plugin for Hermes Agent that can explain a match and undo a change.**
 
-`0.2.2` · Development preview · MIT · Community-maintained
+`0.2.3` · Development preview · MIT · Community-maintained
 
 Suppose an editor switches from a light theme to a dark one. Save both changes under `editor.theme` and only the current value comes back in ordinary search. You can inspect the earlier value and restore it by ID. Unkeyed notes remain independent.
 
