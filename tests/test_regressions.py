@@ -336,3 +336,86 @@ class Regression(ProviderCase):
         self.p.on_memory_write("remove", "user", "Old notebook")
         self.p.on_session_switch("a", agent_workspace="a")
         self.assertFalse(self.items())
+
+    def test_prefetch_keeps_sync_turn_fact_alongside_entity_match(self):
+        self.save("Atlas runs on port 8080", entities=["Atlas"])
+        self.save("Atlass mirror note", entities=["Atlass"])
+        q = "Remember that Atlas deploys to staging.atlas.example"
+        self.p.on_turn_start(1, q)
+        self.p.sync_turn(q, "", session_id="one")
+        prefetched = self.p.prefetch("What is Atlas staging deployment URL?")
+        self.assertIn("staging.atlas.example", prefetched)
+        self.assertNotIn("Atlass mirror note", prefetched)
+
+    def test_prefetch_mixed_entity_corpus_keeps_atlas_fact(self):
+        self.save("Atlas runs on port 8080", entities=["Atlas"])
+        turn = 0
+        for name in ("Bravo", "Charlie", "Delta", "Echo", "Foxtrot"):
+            turn += 1
+            note = (
+                f"Remember that {name} staging deployment URL is "
+                f"{name.lower()}-staging.example"
+            )
+            self.p.on_turn_start(turn, note)
+            self.p.sync_turn(note, "", session_id="one")
+        turn += 1
+        q = "Remember that Atlas deploys to staging.atlas.example"
+        self.p.on_turn_start(turn, q)
+        self.p.sync_turn(q, "", session_id="one")
+        prefetched = self.p.prefetch("What is Atlas staging deployment URL?")
+        self.assertIn("Atlas runs on port 8080", prefetched)
+        self.assertIn("staging.atlas.example", prefetched)
+        for name in ("Bravo", "Charlie", "Delta", "Echo", "Foxtrot"):
+            self.assertNotIn(f"{name.lower()}-staging.example", prefetched)
+
+    def test_prefetch_multiword_entity_not_crowded_by_shared_token(self):
+        self.save("North Star runs on port 9001", entities=["North Star"])
+        turn = 0
+        for name in ("North Delta", "North Elm", "North Fjord"):
+            turn += 1
+            note = (
+                f"Remember that {name} staging deployment URL is "
+                f"{name.lower().replace(' ', '-')}-staging.example"
+            )
+            self.p.on_turn_start(turn, note)
+            self.p.sync_turn(note, "", session_id="one")
+        turn += 1
+        q = "Remember that North Star deploys to staging.northstar.example"
+        self.p.on_turn_start(turn, q)
+        self.p.sync_turn(q, "", session_id="one")
+        prefetched = self.p.prefetch("What is North Star staging deployment URL?")
+        self.assertIn("North Star runs on port 9001", prefetched)
+        self.assertIn("staging.northstar.example", prefetched)
+        for name in (
+            "north-delta-staging.example",
+            "north-elm-staging.example",
+            "north-fjord-staging.example",
+        ):
+            self.assertNotIn(name, prefetched)
+
+    def test_prefetch_compact_alias_of_multiword_entity(self):
+        self.save("North Star runs on port 9001", entities=["North Star"])
+        q = (
+            "Remember that NorthStar staging deployment URL is "
+            "northstar-staging.example"
+        )
+        self.p.on_turn_start(1, q)
+        self.p.sync_turn(q, "", session_id="one")
+        prefetched = self.p.prefetch("NorthStar staging deployment URL")
+        self.assertIn("North Star runs on port 9001", prefetched)
+        self.assertIn("northstar-staging.example", prefetched)
+
+    def test_project_can_read_global_history_only(self):
+        self.open()
+        g1 = self.save("Global editor is Neovim", key="editor.name")
+        g2 = self.save("Global editor is Cobalt", key="editor.name")
+        self.open(agent_workspace="project-alpha")
+        p1 = self.save("Alpha editor is Helix", key="editor.name")
+        self.open(agent_workspace="project-beta")
+        hist = self.call("history", id=g2)
+        self.assertEqual([r["id"] for r in hist.get("results", [])], [g2, g1])
+        self.assertEqual(self.call("history", id=p1).get("error"), "not_found")
+        self.p.on_turn_start(1, f"Forget #{g2}")
+        self.assertEqual(self.call("forget", id=g2).get("error"), "not_found")
+        self.p.on_turn_start(2, f"Restore #{g1}")
+        self.assertEqual(self.call("restore", id=g1).get("error"), "not_found")
