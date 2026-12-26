@@ -32,6 +32,30 @@ class ProviderCase(unittest.TestCase):
 
 
 class Regression(ProviderCase):
+    def test_null_optional_arguments_use_defaults(self):
+        fields = ("key", "kind", "tags", "entities", "verified", "review_days")
+        for field in fields:
+            with self.subTest(field=field):
+                result = self.call("remember", text=f"Juniper {field}", **{field: None})
+                self.assertIn("id", result)
+        for i in range(11):
+            self.save(f"Birch setting {i}")
+        for op, args, count in [("list", {}, 10), ("recall", {"query": "Birch"}, 5)]:
+            with self.subTest(op=op):
+                result = self.call(op, **args, limit=None)
+                self.assertIn("results", result)
+                self.assertEqual(len(result["results"]), count)
+
+    def test_null_required_arguments_and_boolean_limits_are_invalid(self):
+        for op, args in [
+            ("remember", {"text": None}),
+            ("recall", {"query": None}),
+            ("forget", {"id": None}),
+            ("list", {"limit": True}),
+            ("recall", {"query": "Birch", "limit": False}),
+        ]:
+            self.assertEqual(self.call(op, **args), {"error": "invalid_input"})
+
     def test_project_mapping(self):
         self.open(agent_workspace="hermes", cwd=self.home / "alpha")
         alpha = self.p.scope
