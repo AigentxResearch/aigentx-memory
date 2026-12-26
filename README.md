@@ -2,7 +2,11 @@
 
 **A local memory plugin for Hermes Agent that can explain a match and undo a change.**
 
-`0.2.3` · Development preview · MIT · Community-maintained
+[![CI](https://github.com/AigentxResearch/aigentx-memory/actions/workflows/tests.yml/badge.svg)](https://github.com/AigentxResearch/aigentx-memory/actions/workflows/tests.yml)
+[![Latest release](https://img.shields.io/github/v/release/AigentxResearch/aigentx-memory)](https://github.com/AigentxResearch/aigentx-memory/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+`0.2.3` · Development preview · MIT · Maintained by Aigentx Research. Community contributions welcome.
 
 Suppose an editor switches from a light theme to a dark one. Save both changes under `editor.theme` and only the current value comes back in ordinary search. You can inspect the earlier value and restore it by ID. Unkeyed notes remain independent.
 
@@ -12,16 +16,88 @@ Suppose an editor switches from a light theme to a dark one. Save both changes u
 
 > **Before trying it:** use a test profile. Smart saves automatically. Local storage does not mean a cloud model cannot see recalled text. This is an early preview, not a stable release or a secrets vault.
 
-## Try it
+## Demo
 
-Requires a Hermes installation with `hermes_sdk.memory`, `Plugin.memory` and SQLite FTS5. Review the source before installing. The last command selects this plugin instead of your current external provider in the selected profile.
+![Save, supersede, recall and history in a disposable profile](docs/demo-memory.png)
+
+A real session in a disposable profile with synthetic data only: save a fact under a key, supersede it with a case-only change, recall the active value, then inspect the full history.
+
+## Installation
+
+Requires a Hermes installation with `hermes_sdk.memory`, `Plugin.memory` and SQLite FTS5. Review the source before installing, and use a test profile first.
+
+### Unpinned installation (tracks `main`)
+
+Without `--ref`, the install follows the remote default branch (`main`) HEAD — not the latest release tag. The two can differ: for example, `main` may already carry newer commits than the latest published release. Use this only if tracking the current development code is what you want; for an exact released version, use the pinned install below.
 
 ```sh
 hermes plugins install AigentxResearch/aigentx-memory --enable
-hermes config set memory.provider aigentx-memory
 ```
 
-Start a new chat. Try **“Remember that I prefer the Cobalt editor”** followed by **“Which editor do I prefer?”** Ask Hermes to use `aigentx_recall` to inspect the match reason, or `aigentx_health` to check the active mode. Use a reviewed commit with `--ref <full-commit-sha>` on the install command to pin a specific revision.
+The installer also selects Aigentx Memory as the selected profile's memory provider (`memory.provider: aigentx-memory`). To install into a specific profile instead of the default one, pass `-p` with that profile's name to every command — for example, a profile named `myprofile`:
+
+```sh
+hermes -p myprofile plugins install AigentxResearch/aigentx-memory --enable
+hermes -p myprofile memory status
+```
+
+### Version-pinned installation
+
+`--ref` pins an immutable commit (full 40-character SHA). For example, the exact commit behind release `v0.2.3`:
+
+```sh
+hermes plugins install AigentxResearch/aigentx-memory --ref a28c4f90ba88dfda9e38af0d534154f522ce03ac --enable
+```
+
+Other releases are listed on the [releases page](https://github.com/AigentxResearch/aigentx-memory/releases); use the tagged commit's full SHA.
+
+### Updating
+
+Unpinned installs update to the latest remote default-branch (`main`) HEAD — not necessarily the latest release tag — with:
+
+```sh
+hermes plugins update aigentx-memory
+```
+
+This plugin ships no updater of its own. Updates are manual unless your Hermes host's plugin auto-update is on: the gateway's update check can apply the same tracked-git updates unattended (check with `hermes plugins auto-update`; `hermes plugins auto-update off` turns it off).
+
+Pinned installs deliberately refuse `plugins update`; move them by reinstalling at the new commit. For example, to move a pinned install to the exact commit behind release `v0.2.3`:
+
+```sh
+hermes plugins install https://github.com/AigentxResearch/aigentx-memory.git --force --ref a28c4f90ba88dfda9e38af0d534154f522ce03ac
+```
+
+For a different release, substitute that release's tagged commit full SHA from the [releases page](https://github.com/AigentxResearch/aigentx-memory/releases).
+
+Start a new chat session after installing or updating so the new code loads.
+
+### Backup
+
+Each profile keeps its own unencrypted database: `~/.hermes/aigentx_memory.db` for the default profile, `~/.hermes/profiles/myprofile/aigentx_memory.db` for a profile named `myprofile`. Back it up with SQLite's online backup (safe while Hermes is running):
+
+```sh
+sqlite3 ~/.hermes/profiles/myprofile/aigentx_memory.db ".backup ~/aigentx-memory-backup.db"
+```
+
+For the default profile, use `~/.hermes/aigentx_memory.db` instead. Keep every backup file private and never commit or share it — backups contain your memory text in plain form.
+
+To restore a backup:
+
+1. Stop every process using that profile first — all Hermes sessions for it and its gateway (for example, `hermes -p myprofile gateway stop`).
+2. Before replacing anything, take a fresh backup of the current database and keep it, so the restore itself stays reversible:
+
+```sh
+sqlite3 ~/.hermes/profiles/myprofile/aigentx_memory.db ".backup ~/aigentx-memory-before-restore.db"
+```
+
+3. Only while everything is stopped, replace `aigentx_memory.db` with the backup file you want to restore, and remove any stale `aigentx_memory.db-wal` / `aigentx_memory.db-shm` files next to it.
+4. Start a new session.
+
+Back up before updating; databases migrate automatically on first open with new code.
+
+## Try it
+
+Start a new chat. Try **“Remember that I prefer the Cobalt editor”** followed by **“Which editor do I prefer?”** Ask Hermes to use `aigentx_recall` to inspect the match reason, or `aigentx_health` to check the active mode.
 
 ## Defaults
 
@@ -54,7 +130,7 @@ python dashboard.py --home /path/to/profile --workspace /path/to/project edit 12
 
 Actions: `list [1–50]`, `history ID`, `edit ID` (active keyed settings), `restore ID`, `forget ID` or `purge ID`. Edits keep the review date unless overridden. Only pass `--verified` after checking the new value. Prompts go to stderr; stdout is JSON. Protected content cannot be displayed or edited. Forget hides a fact; purge requires typed confirmation and removes the setting and its versions from current database tables. Neither clears existing prompts, Git history, backups or independent copies, or guarantees forensic deletion. Do not share output.
 
-Back up the database with SQLite backup before updating. First open adds columns and indexes; restore a matched backup of code and database if reverting. No automatic updater. Never publish the profile or its Git history. Only source files, documentation, and synthetic tests belong in distribution.
+Back up the database before updating (see [Backup](#backup)). First open adds columns and indexes; restore a matched backup of code and database if reverting. This plugin has no updater of its own — updates are manual commands (see [Updating](#updating)), unless your Hermes host's plugin auto-update is turned on. Never publish the profile or its Git history. Only source files, documentation, and synthetic tests belong in distribution.
 
 ## Contribute
 
