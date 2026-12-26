@@ -151,6 +151,8 @@ _DENY = re.compile(
     r"\b(?:ye|yeh|ye\s+sab|in\s+sab(?:\s+ko)?|in\s+baaton\s+ko|baaton\s+ko|isko|is\s+ko|ise|isey|isse|usko|us\s+ko|usse|unko|unhe|inhe|is\s+baat(?:\s+ko)?|ye\s+baat|baat\s+ko|is\s+cheez(?:\s+ko)?|cheez\s+ko|kuch(?:\s+bhi)?|sab\s+kuch|details|detail|information|info)\b[^.!?\n]{0,35}\b(?:mat|mt|nahi|nhi)\s+(?:bhi\s+)?(?:rakhna|rakho|karna\s+hai|karna|karo|kro|save|store|remember|record|note|likhna|likh\w*|yaad|retain|keep)\b|"
     r"^\s*use\b[^.!?\n]{0,35}\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|karna\s+hai|karna|karo|kro)\b|"
     r"^\s*(?:please\s+)?(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|karna\s+hai|karna|karo|kro)\b|"
+    r"\bmemory(?:\s+mein|\s+mai|\s+inside)\b[^.!?\n]{0,25}\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|rakh)\b|"
+    r"\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|rakh)\b[^.!?\n]{0,25}\bmemory\b|"
     r"\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|karna\s+hai|karna|karo|kro)\b[^.!?\n]{0,20}\b(?:ye|yeh|isko|ise|isse|is\s+baat|details|information|kuch)\b|"
     r"^\s*(?:please\s+)?(?:mat|mt|nahi|nhi)\s+(?:save|store|remember|record|note|likhna|likh\w*|yaad|retain|memorize|maintain)\b|"
     r"\b(?:mat|mt|nahi|nhi)\b[^.!?\n]{0,20}?\b(?:ye|yeh|isko|ise|isse|usko|usse|is\s+baat|baat\s+ko|details|information|kuch)\b[^.!?\n]{0,20}?\b(?:save|store|remember|record|note|likhna|likh\w*|yaad|retain|memorize)\b|"

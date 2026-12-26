@@ -251,6 +251,10 @@ class Regression(ProviderCase):
             "Don't write this down",
             "Do not log this",
             "Never preserve this",
+            "Mera synthetic secret memory mein mat rakho",
+            "Meri baat memory mein mat rakhna",
+            "Mera naam memory mein nahi rakhna",
+            "Memory mein mat rakhna",
         ]:
             with self.subTest(denied=denied):
                 self.p.on_turn_start(2, denied)
