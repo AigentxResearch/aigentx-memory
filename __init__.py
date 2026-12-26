@@ -918,9 +918,15 @@ class AigentxMemoryProvider(MemoryProvider):
     def _revision(self, action, fid):
         with self._lock, self._conn as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute(
-                "SELECT * FROM facts WHERE id=? AND scope=?", (fid, self.scope)
-            ).fetchone()
+            if action == "history":
+                row = db.execute(
+                    "SELECT * FROM facts WHERE id=? AND scope IN ('global',?)",
+                    (fid, self.scope),
+                ).fetchone()
+            else:
+                row = db.execute(
+                    "SELECT * FROM facts WHERE id=? AND scope=?", (fid, self.scope)
+                ).fetchone()
             if not row:
                 return {"error": "not_found"}
             key = row["setting"]
@@ -929,7 +935,7 @@ class AigentxMemoryProvider(MemoryProvider):
                     return {"error": "inactive"}
                 rows = db.execute(
                     "SELECT * FROM facts WHERE scope=? AND setting=? AND (active=1 OR retired='superseded') ORDER BY active DESC, id DESC LIMIT 31",
-                    (self.scope, key),
+                    (row["scope"], key),
                 ).fetchall()
                 return {
                     "truncated": len(rows) > 30,
