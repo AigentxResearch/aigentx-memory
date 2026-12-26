@@ -208,7 +208,7 @@ def _tokens(text: str) -> List[str]:
     """
     tokens: List[str] = []
     buf: List[str] = []
-    for ch in (text or "").lower():
+    for ch in unicodedata.normalize("NFC", text or "").lower():
         if ch != "_" and (ch.isalnum() or unicodedata.category(ch).startswith("M")):
             buf.append(ch)
         elif buf:
@@ -528,7 +528,7 @@ class AigentxMemoryProvider(MemoryProvider):
         os.close(fd)
         db = sqlite3.connect(str(self._db_path), check_same_thread=False)
         try:
-            if db.execute("PRAGMA user_version").fetchone()[0] > 2:
+            if db.execute("PRAGMA user_version").fetchone()[0] > 3:
                 raise ValueError("Newer Aigentx database")
             if os.name == "posix":
                 self._db_path.chmod(0o600)
@@ -542,7 +542,8 @@ class AigentxMemoryProvider(MemoryProvider):
             db.execute("PRAGMA secure_delete=ON")
             db.execute("PRAGMA busy_timeout=5000")
             db.execute("BEGIN IMMEDIATE")
-            if db.execute("PRAGMA user_version").fetchone()[0] > 2:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version > 3:
                 raise ValueError("Newer Aigentx database")
             db.execute(
                 """CREATE TABLE IF NOT EXISTS facts (
@@ -584,6 +585,10 @@ class AigentxMemoryProvider(MemoryProvider):
             db.execute(
                 "CREATE INDEX IF NOT EXISTS canonical_fact ON facts(scope,canonical,setting) WHERE active=1"
             )
+            # Version 3 normalizes FTS bodies and aliases. Rebuild once inside
+            # this transaction, using the active-only repair path below.
+            if version < 3:
+                db.execute("DELETE FROM facts_fts")
             # Repair legacy/partial indexes without reactivating retired rows.
             db.execute(
                 "DELETE FROM facts_fts WHERE rowid NOT IN (SELECT id FROM facts WHERE active=1)"
@@ -599,7 +604,7 @@ class AigentxMemoryProvider(MemoryProvider):
                     _as_json_list(row["tags"]),
                     _as_json_list(row["entities"]),
                 )
-            db.execute("PRAGMA user_version=2")
+            db.execute("PRAGMA user_version=3")
 
     def shutdown(self) -> None:
         with getattr(self, "_lock", threading.RLock()):
@@ -902,9 +907,10 @@ class AigentxMemoryProvider(MemoryProvider):
         db.execute("UPDATE facts SET canonical=? WHERE id=?", (_canonical(text), fid))
         db.execute("DELETE FROM facts_fts WHERE rowid=?", (fid,))
         aliases = {term for e in entities for term in _alias_terms("".join(_tokens(e)))}
+        body = " ".join([text, *tags, *entities, *sorted(aliases)])
         db.execute(
             "INSERT INTO facts_fts(rowid,body) VALUES(?,?)",
-            (fid, " ".join([text, *tags, *entities, *sorted(aliases)])),
+            (fid, unicodedata.normalize("NFC", body)),
         )
 
     @staticmethod
