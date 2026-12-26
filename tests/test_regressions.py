@@ -201,3 +201,25 @@ class Regression(ProviderCase):
         self.p.on_memory_write("remove", "user", "Old notebook")
         self.p.on_session_switch("a", agent_workspace="a")
         self.assertFalse(self.items())
+
+    def test_hinglish_negative_preferences_allowed(self):
+        for q in [
+            "Ab se emojis use mat karo",
+            "Aage se force push mat karna",
+            "Yaad rakhna ki emojis use mat karo",
+            "Yaad rakhna ki production pe direct push nahi karna hai",
+            "Mera response lamba nahi rakhna",
+        ]:
+            with self.subTest(q=q):
+                self.p.on_turn_start(1, q)
+                res = self.call("remember", text=q)
+                self.assertIn("id", res, res)
+        for denied in [
+            "Yaad mat rakhna",
+            "Yaad rakho mat demo",
+            "Save mat karo",
+            "Remember this. Nahi save karna",
+        ]:
+            with self.subTest(denied=denied):
+                self.p.on_turn_start(2, denied)
+                self.assertIn("error", self.call("remember", text="Should stay blocked"))

@@ -144,8 +144,8 @@ _UNTRUSTED = re.compile(
 )
 _DENY = re.compile(
     r"\b(?:not|do not|don['’]?t|never|not to|no need to)\s+(?:save|remember|store|record|retain|memorize)|"
-    r"\b(?:yaad|save|store|remember)\b[^.!?\n]{0,35}\b(?:mat|mt|na karna|(?:nahi|nhi)(?!\s+to\b))\b|"
-    r"\b(?:save|store|remember)\s+(?:nothing|none)\b|\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|karna|karna hai|karo|kro)\b|"
+    r"\b(?:yaad(?!\s+(?:rakhna|rakho|rakh lo)\s+ki\b)|save|store|remember)\b[^.!?\n]{0,35}\b(?:mat|mt|na karna|(?:nahi|nhi)(?!\s+to\b))\b|"
+    r"\b(?:save|store|remember)\s+(?:nothing|none)\b|"
     r"\b(?:mat|mt|nahi|nhi)\s+(?:save|yaad|store)|\boff the record\b|\bforget (?:this|that)\b|"
     + _UNTRUSTED.pattern,
     re.I | re.M | re.S,
