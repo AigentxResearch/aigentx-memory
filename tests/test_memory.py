@@ -83,7 +83,7 @@ class Memory(unittest.TestCase):
         self.assertEqual(self.p.backup_paths(), [])
 
     def test_failed_schema_check_unbinds_database(self):
-        self.p._conn.execute("PRAGMA user_version=3")
+        self.p._conn.execute("PRAGMA user_version=4")
         with self.assertRaisesRegex(ValueError, "Newer Aigentx database"):
             self.p.initialize("newer", hermes_home=self.home)
         self.assertIn("error", self.call("list"))

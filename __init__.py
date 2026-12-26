@@ -208,7 +208,7 @@ def _tokens(text: str) -> List[str]:
     """
     tokens: List[str] = []
     buf: List[str] = []
-    for ch in (text or "").lower():
+    for ch in unicodedata.normalize("NFC", text or "").lower():
         if ch != "_" and (ch.isalnum() or unicodedata.category(ch).startswith("M")):
             buf.append(ch)
         elif buf:
@@ -528,7 +528,7 @@ class AigentxMemoryProvider(MemoryProvider):
         os.close(fd)
         db = sqlite3.connect(str(self._db_path), check_same_thread=False)
         try:
-            if db.execute("PRAGMA user_version").fetchone()[0] > 2:
+            if db.execute("PRAGMA user_version").fetchone()[0] > 3:
                 raise ValueError("Newer Aigentx database")
             if os.name == "posix":
                 self._db_path.chmod(0o600)
@@ -542,7 +542,8 @@ class AigentxMemoryProvider(MemoryProvider):
             db.execute("PRAGMA secure_delete=ON")
             db.execute("PRAGMA busy_timeout=5000")
             db.execute("BEGIN IMMEDIATE")
-            if db.execute("PRAGMA user_version").fetchone()[0] > 2:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version > 3:
                 raise ValueError("Newer Aigentx database")
             db.execute(
                 """CREATE TABLE IF NOT EXISTS facts (
@@ -575,6 +576,7 @@ class AigentxMemoryProvider(MemoryProvider):
                 ("verified_at", "TEXT"),
                 ("retired", "TEXT"),
                 ("canonical", "TEXT"),
+                ("other_builtin_kind", "TEXT"),
             ]:
                 if name not in columns:
                     db.execute(f"ALTER TABLE facts ADD COLUMN {name} {typ}")
@@ -584,6 +586,10 @@ class AigentxMemoryProvider(MemoryProvider):
             db.execute(
                 "CREATE INDEX IF NOT EXISTS canonical_fact ON facts(scope,canonical,setting) WHERE active=1"
             )
+            # Version 3 normalizes FTS bodies and aliases. Rebuild once inside
+            # this transaction, using the active-only repair path below.
+            if version < 3:
+                db.execute("DELETE FROM facts_fts")
             # Repair legacy/partial indexes without reactivating retired rows.
             db.execute(
                 "DELETE FROM facts_fts WHERE rowid NOT IN (SELECT id FROM facts WHERE active=1)"
@@ -599,7 +605,12 @@ class AigentxMemoryProvider(MemoryProvider):
                     _as_json_list(row["tags"]),
                     _as_json_list(row["entities"]),
                 )
-            db.execute("PRAGMA user_version=2")
+            # Legacy mirrors created before dual-origin tracking have no
+            # other_builtin_kind even when both native targets hold the text.
+            # Reconcile provenance from the committed native files (never
+            # import text that has no existing mirror).
+            self._reconcile_legacy_origins(db)
+            db.execute("PRAGMA user_version=3")
 
     def shutdown(self) -> None:
         with getattr(self, "_lock", threading.RLock()):
@@ -831,7 +842,14 @@ class AigentxMemoryProvider(MemoryProvider):
                 )
             if same:
                 fid = same["id"]
+                # Keep one recall/FTS row, but remember both native origins.
+                if source == same["source"] == "builtin" and kind != same["kind"]:
+                    db.execute(
+                        "UPDATE facts SET other_builtin_kind=? WHERE id=?", (kind, fid)
+                    )
                 promote = same["source"] == "builtin" and source in ("agent", "user")
+                if promote:
+                    db.execute("UPDATE facts SET other_builtin_kind=NULL WHERE id=?", (fid,))
                 effective_kind = kind if promote else same["kind"]
                 changed = bool(promote or verified or due or external_id or tags or ent)
                 if changed:
@@ -905,9 +923,10 @@ class AigentxMemoryProvider(MemoryProvider):
         db.execute("UPDATE facts SET canonical=? WHERE id=?", (_canonical(text), fid))
         db.execute("DELETE FROM facts_fts WHERE rowid=?", (fid,))
         aliases = {term for e in entities for term in _alias_terms("".join(_tokens(e)))}
+        body = " ".join([text, *tags, *entities, *sorted(aliases)])
         db.execute(
             "INSERT INTO facts_fts(rowid,body) VALUES(?,?)",
-            (fid, " ".join([text, *tags, *entities, *sorted(aliases)])),
+            (fid, unicodedata.normalize("NFC", body)),
         )
 
     @staticmethod
@@ -1292,10 +1311,9 @@ class AigentxMemoryProvider(MemoryProvider):
         except Exception:
             logger.exception("aigentx-memory sync_turn failed")
 
-    def _native_contains(self, target, text):
-        # Hermes scope versions identify content, not commit order. Check only
-        # the notified entry in the bound target, never import the snapshot.
-        # Call under BEGIN IMMEDIATE so competing mirrors serialize the check.
+    def _native_entry_set(self, target):
+        # Exact committed entries of one native target, or None when the
+        # file is missing/unreadable/linked. Read-only provenance check.
         filename = {"user": "USER.md", "memory": "MEMORY.md"}.get(target)
         if not filename or not self._db_path:
             return None
@@ -1306,8 +1324,65 @@ class AigentxMemoryProvider(MemoryProvider):
             raw = path.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeError):
             return None
+        raw = raw.replace("\r\n", "\n").replace("\r", "\n")
+        return {item.strip() for item in raw.split("\n§\n") if item.strip()}
+
+    def _native_contains(self, target, text):
+        # Hermes scope versions identify content, not commit order. Check only
+        # the notified entry in the bound target, never import the snapshot.
+        # Call under BEGIN IMMEDIATE so competing mirrors serialize the check.
+        entries = self._native_entry_set(target)
+        if entries is None:
+            return None
         entry = text.strip().replace("\r\n", "\n").replace("\r", "\n")
-        return any(entry == item.strip() for item in raw.split("\n§\n"))
+        return entry in entries
+
+    def _reconcile_legacy_origins(self, db):
+        # Runs inside initialize's BEGIN IMMEDIATE transaction. Only rows
+        # that are already active builtin mirrors are touched, and only
+        # when the other native target demonstrably still holds the text.
+        # Legacy rows have no second origin; rows already reconciled by an
+        # earlier candidate may carry one. In both cases, if the primary
+        # origin is positively confirmed absent (its native file could be
+        # read and does not hold the text) while the other origin still
+        # demonstrably holds it, provenance moves to that sole remaining
+        # origin instead of keeping a stale primary. Missing/unreadable/
+        # linked files are unknown (None) and stay conservative: the
+        # second origin is recorded without dropping the primary.
+        rows = db.execute(
+            "SELECT id,kind,other_builtin_kind,text FROM facts WHERE active=1 "
+            "AND source='builtin' AND kind IN ('user_profile','memory_note')"
+        ).fetchall()
+        if not rows:
+            return
+        entries = {
+            "user": self._native_entry_set("user"),
+            "memory": self._native_entry_set("memory"),
+        }
+        kinds = {
+            "user_profile": ("memory", "memory_note"),
+            "memory_note": ("user", "user_profile"),
+        }
+        targets = {"user_profile": "user", "memory_note": "memory"}
+        for fid, kind, other_kind, text in rows:
+            other_target, expected_other = kinds[kind]
+            if other_kind is not None and other_kind != expected_other:
+                continue
+            stripped = (text or "").strip()
+            other_entries = entries[other_target]
+            if other_entries is None or stripped not in other_entries:
+                continue
+            primary_entries = entries[targets[kind]]
+            if primary_entries is not None and stripped not in primary_entries:
+                db.execute(
+                    "UPDATE facts SET kind=?,other_builtin_kind=NULL WHERE id=?",
+                    (other_kind or expected_other, fid),
+                )
+            elif other_kind is None:
+                db.execute(
+                    "UPDATE facts SET other_builtin_kind=? WHERE id=?",
+                    (expected_other, fid),
+                )
 
     def _deactivate_by_text(self, text, target, *, versioned=False):
         # The upstream store is profile-wide. Retire only exact mirrors of
@@ -1316,15 +1391,24 @@ class AigentxMemoryProvider(MemoryProvider):
             db.execute("BEGIN IMMEDIATE")
             if versioned and self._native_contains(target, text) is not False:
                 return 0
+            kind = "user_profile" if target == "user" else "memory_note"
             rows = db.execute(
-                "SELECT id,text FROM facts WHERE active=1 AND source='builtin' AND kind=?",
-                ("user_profile" if target == "user" else "memory_note",),
+                """SELECT id,kind,other_builtin_kind FROM facts
+                   WHERE active=1 AND source='builtin' AND canonical=?
+                   AND (kind=? OR other_builtin_kind=?)""",
+                (_canonical(text), kind, kind),
             ).fetchall()
-            canonical = _canonical(text)
-            ids = [r[0] for r in rows if _canonical(r[1]) == canonical]
-            for i in ids:
-                self._retire(db, i, "forgotten")
-            return len(ids)
+            retired = 0
+            for fid, primary, other in rows:
+                if other:
+                    db.execute(
+                        "UPDATE facts SET kind=?,other_builtin_kind=NULL WHERE id=?",
+                        (other if primary == kind else primary, fid),
+                    )
+                else:
+                    self._retire(db, fid, "forgotten")
+                    retired += 1
+            return retired
 
     def on_memory_write(
         self,
@@ -1336,7 +1420,7 @@ class AigentxMemoryProvider(MemoryProvider):
         try:
             if getattr(self, "_conn", None) is None:
                 return
-            if self.mode != "smart" or self._agent_context != "primary":
+            if self.mode not in ("smart", "manual") or self._agent_context != "primary":
                 return
             meta = metadata if isinstance(metadata, dict) else {}
             turn = self._turn_context.get() or self._turn
@@ -1350,6 +1434,10 @@ class AigentxMemoryProvider(MemoryProvider):
                 gone = previous or (content if action == "remove" else "")
                 if gone:
                     self._deactivate_by_text(str(gone), target, versioned=versioned)
+            # Manual mode still retires prior mirrors, but never captures
+            # native writes, even on a turn authorizing an explicit save.
+            if self.mode != "smart":
+                return
             if action in ("add", "replace") and content and not turn.blocked:
                 kind = "user_profile" if target == "user" else "memory_note"
                 result = self._add_fact(
@@ -1547,6 +1635,9 @@ class AigentxMemoryProvider(MemoryProvider):
     def handle_tool_call(self, tool_name: str, args: dict[str, Any], **kwargs) -> str:
         if not isinstance(args, dict):
             return json.dumps({"error": "invalid_input"})
+        # Strict clients send null for unused options. Required fields still
+        # fail validation when missing; keep false, zero and nested values.
+        args = {k: v for k, v in args.items() if v is not None}
         if tool_name in ("aigentx_forget", "aigentx_restore", "aigentx_history"):
             fid = args.get("id")
             if type(fid) is not int or not 1 <= fid < (1 << 63):
