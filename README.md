@@ -26,17 +26,19 @@ A real session in a disposable profile with synthetic data only: save a fact und
 
 Requires a Hermes installation with `hermes_sdk.memory`, `Plugin.memory` and SQLite FTS5. Review the source before installing, and use a test profile first.
 
-### Latest release
+### Unpinned installation (tracks `main`)
+
+Without `--ref`, the install follows the remote default branch (`main`) HEAD — not the latest release tag. The two can differ: for example, `main` may already carry newer commits than the latest published release. Use this only if tracking the current development code is what you want; for an exact released version, use the pinned install below.
 
 ```sh
 hermes plugins install AigentxResearch/aigentx-memory --enable
 ```
 
-The installer also selects Aigentx Memory as the selected profile's memory provider (`memory.provider: aigentx-memory`). To install into a specific profile instead of the default one, pass `-p <profile>` to every command:
+The installer also selects Aigentx Memory as the selected profile's memory provider (`memory.provider: aigentx-memory`). To install into a specific profile instead of the default one, pass `-p` with that profile's name to every command — for example, a profile named `myprofile`:
 
 ```sh
-hermes -p <profile> plugins install AigentxResearch/aigentx-memory --enable
-hermes -p <profile> memory status
+hermes -p myprofile plugins install AigentxResearch/aigentx-memory --enable
+hermes -p myprofile memory status
 ```
 
 ### Version-pinned installation
@@ -51,29 +53,47 @@ Other releases are listed on the [releases page](https://github.com/AigentxResea
 
 ### Updating
 
-Unpinned installs update to the latest release with:
+Unpinned installs update to the latest remote default-branch (`main`) HEAD — not necessarily the latest release tag — with:
 
 ```sh
 hermes plugins update aigentx-memory
 ```
 
-Pinned installs deliberately refuse `plugins update`; move them by reinstalling at the new commit:
+This plugin ships no updater of its own. Updates are manual unless your Hermes host's plugin auto-update is on: the gateway's update check can apply the same tracked-git updates unattended (check with `hermes plugins auto-update`; `hermes plugins auto-update off` turns it off).
+
+Pinned installs deliberately refuse `plugins update`; move them by reinstalling at the new commit. For example, to move a pinned install to the exact commit behind release `v0.2.3`:
 
 ```sh
-hermes plugins install https://github.com/AigentxResearch/aigentx-memory.git --force --ref <new-full-commit-sha>
+hermes plugins install https://github.com/AigentxResearch/aigentx-memory.git --force --ref a28c4f90ba88dfda9e38af0d534154f522ce03ac
 ```
+
+For a different release, substitute that release's tagged commit full SHA from the [releases page](https://github.com/AigentxResearch/aigentx-memory/releases).
 
 Start a new chat session after installing or updating so the new code loads.
 
 ### Backup
 
-Each profile keeps its own unencrypted database: `~/.hermes/aigentx_memory.db` for the default profile, `~/.hermes/profiles/<profile>/aigentx_memory.db` for others. Back it up with SQLite's online backup (safe while Hermes is running):
+Each profile keeps its own unencrypted database: `~/.hermes/aigentx_memory.db` for the default profile, `~/.hermes/profiles/myprofile/aigentx_memory.db` for a profile named `myprofile`. Back it up with SQLite's online backup (safe while Hermes is running):
 
 ```sh
-sqlite3 ~/.hermes/profiles/<profile>/aigentx_memory.db ".backup ~/aigentx-memory-backup.db"
+sqlite3 ~/.hermes/profiles/myprofile/aigentx_memory.db ".backup ~/aigentx-memory-backup.db"
 ```
 
-For the default profile, use `~/.hermes/aigentx_memory.db` instead. Keep backups private and never commit or share them — they contain your memory text. To restore: stop Hermes sessions using that profile, replace `aigentx_memory.db` with the backup file, remove any stale `aigentx_memory.db-wal` / `aigentx_memory.db-shm` files next to it, then start a new session. Back up before updating; databases migrate automatically on first open with new code.
+For the default profile, use `~/.hermes/aigentx_memory.db` instead. Keep every backup file private and never commit or share it — backups contain your memory text in plain form.
+
+To restore a backup:
+
+1. Stop every process using that profile first — all Hermes sessions for it and its gateway (for example, `hermes -p myprofile gateway stop`).
+2. Before replacing anything, take a fresh backup of the current database and keep it, so the restore itself stays reversible:
+
+```sh
+sqlite3 ~/.hermes/profiles/myprofile/aigentx_memory.db ".backup ~/aigentx-memory-before-restore.db"
+```
+
+3. Only while everything is stopped, replace `aigentx_memory.db` with the backup file you want to restore, and remove any stale `aigentx_memory.db-wal` / `aigentx_memory.db-shm` files next to it.
+4. Start a new session.
+
+Back up before updating; databases migrate automatically on first open with new code.
 
 ## Try it
 
@@ -110,7 +130,7 @@ python dashboard.py --home /path/to/profile --workspace /path/to/project edit 12
 
 Actions: `list [1–50]`, `history ID`, `edit ID` (active keyed settings), `restore ID`, `forget ID` or `purge ID`. Edits keep the review date unless overridden. Only pass `--verified` after checking the new value. Prompts go to stderr; stdout is JSON. Protected content cannot be displayed or edited. Forget hides a fact; purge requires typed confirmation and removes the setting and its versions from current database tables. Neither clears existing prompts, Git history, backups or independent copies, or guarantees forensic deletion. Do not share output.
 
-Back up the database before updating (see [Backup](#backup)). First open adds columns and indexes; restore a matched backup of code and database if reverting. Updates are manual (see [Updating](#updating)). Never publish the profile or its Git history. Only source files, documentation, and synthetic tests belong in distribution.
+Back up the database before updating (see [Backup](#backup)). First open adds columns and indexes; restore a matched backup of code and database if reverting. This plugin has no updater of its own — updates are manual commands (see [Updating](#updating)), unless your Hermes host's plugin auto-update is turned on. Never publish the profile or its Git history. Only source files, documentation, and synthetic tests belong in distribution.
 
 ## Contribute
 
