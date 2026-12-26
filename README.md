@@ -95,6 +95,10 @@ sqlite3 ~/.hermes/profiles/myprofile/aigentx_memory.db ".backup ~/aigentx-memory
 
 Back up before updating; databases migrate automatically on first open with new code.
 
+### Search index recovery
+
+On startup the plugin checks SQLite's full-text search index. If SQLite reports `SQLITE_CORRUPT_VTAB` on that check and the facts table passes its own integrity check, the plugin recreates the index from active facts inside the startup transaction. It checks the rebuilt index and database before committing. This is not a backup or a way to recover missing facts. Back up before upgrading. If storage reports I/O errors or integrity checks keep failing, stop using the affected profile and investigate storage before trying again. Never delete the database or its sidecars to clear an error.
+
 ## Try it
 
 Start a new chat. Try **“Remember that I prefer the Cobalt editor”** followed by **“Which editor do I prefer?”** Ask Hermes to use `aigentx_recall` to inspect the match reason, or `aigentx_health` to check the active mode.
