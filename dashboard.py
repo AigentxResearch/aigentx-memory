@@ -100,7 +100,7 @@ def main():
             old = json.loads(p.handle_tool_call("aigentx_history", {"id": a.id})).get(
                 "results", []
             )
-            item = next((v for v in old if v["id"] == a.id and v.get("key")), None)
+            item = next((v for v in old if v["id"] == a.id and v.get("key") and v.get("scope") == p.scope), None)
             if any(v.get("protected") and v["id"] == a.id for v in old):
                 parser.error(
                     "Protected content cannot be edited. Use forget or confirmed purge by ID."
