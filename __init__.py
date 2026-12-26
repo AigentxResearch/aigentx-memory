@@ -313,6 +313,30 @@ def _entity_match(entity, tokens):
     return 0
 
 
+def _complete_entity_mention(entity, tokens):
+    """True only for a complete normalized entity mention in ``tokens``.
+
+    A multiword entity must appear whole: as its compact token
+    (``NorthStar`` for ``North Star``) or as adjacent tokens whose
+    concatenation is the compact form (either split direction). Sharing
+    one component token (``North Delta`` for ``North Star``) is not a
+    mention, and fuzzy/similar matches do not count here.
+    """
+    parts = _tokens(entity)
+    if not parts or not tokens:
+        return False
+    compact = "".join(parts)
+    for i in range(len(tokens)):
+        joined = ""
+        for tok in tokens[i:]:
+            joined += tok
+            if joined == compact:
+                return True
+            if len(joined) >= len(compact):
+                break
+    return False
+
+
 def _as_str_list(value: Any) -> List[str]:
     """Coerce a possibly-malformed tool argument into a list of strings.
 
@@ -1045,7 +1069,7 @@ class AigentxMemoryProvider(MemoryProvider):
             )
             hits = []
             matches = {}
-            exact_entity_tokens = set()
+            exact_entities = set()
             for row in rows:
                 f = self._fact_dict(row)
                 if f.get("protected") or automatic and f["needs_review"]:
@@ -1058,7 +1082,7 @@ class AigentxMemoryProvider(MemoryProvider):
                 if entity == 2:
                     for e in es:
                         if matches[e] == 2:
-                            exact_entity_tokens.update(_tokens(e))
+                            exact_entities.add(e)
                 body = " ".join([f["text"], *f["tags"], *es])
                 common = words.intersection(_tokens(body))
                 specific = common - _GENERIC_TOKENS
@@ -1111,8 +1135,10 @@ class AigentxMemoryProvider(MemoryProvider):
             if any(h["_entity"] == 2 for h in hits):
                 def _mentions_exact_entity(h):
                     body = " ".join([h["text"], *h["tags"], *h["entities"]])
-                    return bool(
-                        exact_entity_tokens.intersection(_tokens(body))
+                    body_tokens = _tokens(body)
+                    return any(
+                        _complete_entity_mention(e, body_tokens)
+                        for e in exact_entities
                     )
 
                 hits = [
