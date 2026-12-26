@@ -406,6 +406,64 @@ class Regression(ProviderCase):
         self.p.on_session_switch("a", agent_workspace="a")
         self.assertFalse(self.items())
 
+    def test_hinglish_negative_preferences_allowed(self):
+        for q in [
+            "Ab se emojis use mat karo",
+            "Aage se force push mat karna",
+            "Yaad rakhna ki emojis use mat karo",
+            "Yaad rakhna ki production pe direct push nahi karna hai",
+            "Mera response lamba nahi rakhna",
+        ]:
+            with self.subTest(q=q):
+                self.p.on_turn_start(1, q)
+                res = self.call("remember", text=q)
+                self.assertIn("id", res, res)
+        for denied in [
+            "Yaad mat rakhna",
+            "Yaad rakho mat demo",
+            "Save mat karo",
+            "Remember this. Nahi save karna",
+            "Isse record mat karna",
+            "Isko record mat karo",
+            "Ye note mat karna",
+            "Is baat ko likh ke mat rakhna",
+            "Ye details kahin nahi rakhna",
+            "Record nahi karna isko",
+            "Note nahi karna ye baat",
+            "Isse dhyan mat rakhna",
+            "Yaad rakhna ki ye nahi rakhna hai",
+            "Don't keep this in memory",
+            "Keep no record of this",
+            "Ise nahi rakhna hai",
+            "Isse mat karo",
+            "Use mat rakhna",
+            "Us ko mat rakhna",
+            "Kuch bhi nahi rakhna",
+            "Sab kuch nahi karna hai",
+            "In baaton ko nahi rakhna",
+            "Is cheez ko mat karo",
+            "Ye mat karo",
+            "Isko nahi karna hai",
+            "Details mat karo",
+            "Mat rakhna",
+            "Nahi karna isko",
+            "Mat isko record karna",
+            "Mat record karna isko",
+            "Retain mat karna isko",
+            "Write mat karna ye",
+            "Preserve mat karo isse",
+            "Don't write this down",
+            "Do not log this",
+            "Never preserve this",
+            "Mera synthetic secret memory mein mat rakho",
+            "Meri baat memory mein mat rakhna",
+            "Mera naam memory mein nahi rakhna",
+            "Memory mein mat rakhna",
+        ]:
+            with self.subTest(denied=denied):
+                self.p.on_turn_start(2, denied)
+                self.assertIn("error", self.call("remember", text="Should stay blocked"))
+
     def test_prefetch_keeps_sync_turn_fact_alongside_entity_match(self):
         self.save("Atlas runs on port 8080", entities=["Atlas"])
         self.save("Atlass mirror note", entities=["Atlass"])
