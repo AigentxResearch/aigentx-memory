@@ -316,6 +316,30 @@ def _entity_match(entity, tokens):
     return 0
 
 
+def _complete_entity_mention(entity, tokens):
+    """True only for a complete normalized entity mention in ``tokens``.
+
+    A multiword entity must appear whole: as its compact token
+    (``NorthStar`` for ``North Star``) or as adjacent tokens whose
+    concatenation is the compact form (either split direction). Sharing
+    one component token (``North Delta`` for ``North Star``) is not a
+    mention, and fuzzy/similar matches do not count here.
+    """
+    parts = _tokens(entity)
+    if not parts or not tokens:
+        return False
+    compact = "".join(parts)
+    for i in range(len(tokens)):
+        joined = ""
+        for tok in tokens[i:]:
+            joined += tok
+            if joined == compact:
+                return True
+            if len(joined) >= len(compact):
+                break
+    return False
+
+
 def _as_str_list(value: Any) -> List[str]:
     """Coerce a possibly-malformed tool argument into a list of strings.
 
@@ -897,9 +921,15 @@ class AigentxMemoryProvider(MemoryProvider):
     def _revision(self, action, fid):
         with self._lock, self._conn as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute(
-                "SELECT * FROM facts WHERE id=? AND scope=?", (fid, self.scope)
-            ).fetchone()
+            if action == "history":
+                row = db.execute(
+                    "SELECT * FROM facts WHERE id=? AND scope IN ('global',?)",
+                    (fid, self.scope),
+                ).fetchone()
+            else:
+                row = db.execute(
+                    "SELECT * FROM facts WHERE id=? AND scope=?", (fid, self.scope)
+                ).fetchone()
             if not row:
                 return {"error": "not_found"}
             key = row["setting"]
@@ -908,7 +938,7 @@ class AigentxMemoryProvider(MemoryProvider):
                     return {"error": "inactive"}
                 rows = db.execute(
                     "SELECT * FROM facts WHERE scope=? AND setting=? AND (active=1 OR retired='superseded') ORDER BY active DESC, id DESC LIMIT 31",
-                    (self.scope, key),
+                    (row["scope"], key),
                 ).fetchall()
                 return {
                     "truncated": len(rows) > 30,
@@ -1048,6 +1078,7 @@ class AigentxMemoryProvider(MemoryProvider):
             )
             hits = []
             matches = {}
+            exact_entities = set()
             for row in rows:
                 f = self._fact_dict(row)
                 if f.get("protected") or automatic and f["needs_review"]:
@@ -1057,6 +1088,10 @@ class AigentxMemoryProvider(MemoryProvider):
                     if e not in matches:
                         matches[e] = _entity_match(e, tokens)
                 entity = max((matches[e] for e in es), default=0)
+                if entity == 2:
+                    for e in es:
+                        if matches[e] == 2:
+                            exact_entities.add(e)
                 body = " ".join([f["text"], *f["tags"], *es])
                 common = words.intersection(_tokens(body))
                 specific = common - _GENERIC_TOKENS
@@ -1099,13 +1134,33 @@ class AigentxMemoryProvider(MemoryProvider):
                     + 2 * len(common) / max(1, len(words))
                     + 0.1 * f["trust"]
                 )
-                f.update(score=round(score, 3), reason=reason, _entity=entity)
+                f.update(
+                    score=round(score, 3),
+                    reason=reason,
+                    _entity=entity,
+                    _specific=len(specific),
+                )
                 hits.append(f)
             if any(h["_entity"] == 2 for h in hits):
+                def _mentions_exact_entity(h):
+                    body = " ".join([h["text"], *h["tags"], *h["entities"]])
+                    body_tokens = _tokens(body)
+                    return any(
+                        _complete_entity_mention(e, body_tokens)
+                        for e in exact_entities
+                    )
+
                 hits = [
                     h
                     for h in hits
-                    if h["_entity"] == 2 or (not automatic and not h["_entity"])
+                    if h["_entity"] == 2
+                    or (
+                        not h["_entity"]
+                        and (
+                            not automatic
+                            or (h["_specific"] >= 2 and _mentions_exact_entity(h))
+                        )
+                    )
                 ]
             hits.sort(key=lambda h: (h["score"], h["id"]), reverse=True)
             return hits[: max(1, min(20, int(limit)))]
