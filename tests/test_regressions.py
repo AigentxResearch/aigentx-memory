@@ -32,6 +32,25 @@ class ProviderCase(unittest.TestCase):
 
 
 class Regression(ProviderCase):
+    def test_manual_native_retirement_without_capture(self):
+        old = "User prefers paper notebooks"
+        note = "Cobalt writing desk"
+        promoted = "Ruby fountain pen"
+        self.p.on_memory_write("add", "user", old)
+        self.p.on_memory_write("add", "memory", note)
+        self.p.on_memory_write("add", "memory", promoted)
+        self.save(promoted)
+        self.open(mode="manual")
+        self.p.on_memory_write("remove", "user", "", {"previous_content": old})
+        self.p.on_turn_start(1, "Remember that I prefer digital notebooks")
+        self.p.on_memory_write(
+            "replace", "memory", "Birch writing desk", {"previous_content": note}
+        )
+        self.p.on_memory_write("add", "user", "User prefers digital notebooks")
+        self.p.on_memory_write("remove", "memory", promoted)
+        self.open(mode="smart")
+        self.assertEqual([row["text"] for row in self.items()], [promoted])
+        self.assertFalse(self.p.prefetch("paper notebooks"))
     def test_dual_native_origins(self):
         text = "User prefers Cobalt pens"
         for first, second, remaining in (
@@ -190,6 +209,7 @@ class Regression(ProviderCase):
             ("recall", {"query": "Birch", "limit": False}),
         ]:
             self.assertEqual(self.call(op, **args), {"error": "invalid_input"})
+
 
     def test_project_mapping(self):
         self.open(agent_workspace="hermes", cwd=self.home / "alpha")
