@@ -53,9 +53,18 @@
 - [ ] No new network calls or dependencies (or justified here):
 - [ ] No change to scope/version guarantees in README, or README updated:
 
-## Owner approval
+## Merge gate (automatic for ordinary PRs — see CONTRIBUTING.md step 7)
 
-<!-- Merging requires path review evidence for the exact tested commit (Path A: trusted QA PASS; Path B: MAINTAINER VERIFIED for an untouched external fix) and explicit owner approval for that exact PR + SHA. Never merge without the owner's explicit approval. -->
+<!-- Ordinary PRs merge automatically when every gate passes at merge time; there is no per-PR owner-approval step. Path A (maintainer-authored) additionally needs the maintainer's recorded final verification AFTER the independent QA PASS — final verification never substitutes for QA PASS (self-review prevention). Path B needs no separate final-verification record. If anything fails or changes, merging stops and the PR is reverified. -->
 
 - [ ] Path review evidence recorded above matches the current PR head SHA
-- [ ] Owner approved this PR for merge at this exact SHA
+- [ ] Branch is fresh against the latest `main`; no conflicts; zero unresolved review conversations
+- [ ] All 9/9 required CI checks green on the exact head SHA; branch protection intact
+- [ ] Path A only: final maintainer verification performed after QA PASS and recorded for this exact SHA
+
+## Exceptions — explicit owner approval still required
+
+<!-- Release PRs and security-sensitive changes (CI workflows, branch protection, SECURITY.md, permissions/labels payload) additionally require explicit owner approval recorded for the exact PR + SHA before merge. Publishing a tag or GitHub release always requires its own separate explicit owner approval and is never automatic. -->
+
+- [ ] Ordinary PR (no release/security-sensitive change) — automatic merge applies
+- [ ] Exception PR: owner explicitly approved this exact PR + SHA for merge
