@@ -9,6 +9,9 @@ import sqlite3
 from pathlib import Path
 
 
+_SCOPE_HINT = "Select the owning scope with --workspace or --global."
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -97,15 +100,18 @@ def main():
             confirm = input()
             result = p.purge(a.id, confirm=confirm)
         elif a.action == "edit":
-            old = json.loads(p.handle_tool_call("aigentx_history", {"id": a.id})).get(
-                "results", []
-            )
+            history = json.loads(p.handle_tool_call("aigentx_history", {"id": a.id}))
+            if history.get("error") == "not_found":
+                parser.error(_SCOPE_HINT)
+            old = history.get("results", [])
             item = next((v for v in old if v["id"] == a.id and v.get("key") and v.get("scope") == p.scope), None)
             if any(v.get("protected") and v["id"] == a.id for v in old):
                 parser.error(
                     "Protected content cannot be edited. Use forget or confirmed purge by ID."
                 )
             if not item:
+                if any(v["id"] == a.id for v in old):
+                    parser.error(_SCOPE_HINT)
                 parser.error("Editing requires an active keyed setting")
             print(
                 "New full fact (review date retained unless overridden; changed values need fresh verification): ",
@@ -137,10 +143,11 @@ def main():
             result["scope"] = p.scope
             if not workspace and not a.global_only:
                 result["hint"] = (
-                    "Use scopes to inspect counts, --workspace /project/path for project facts or --global for global facts."
+                    "Use scopes to inspect counts, --workspace /project/path for project facts or --global for global facts. "
+                    "For CLI sessions that supplied only the generic workspace, try --workspace hermes."
                 )
         if result.get("error") == "not_found":
-            result["hint"] = "Select the owning scope with --workspace or --global."
+            result["hint"] = _SCOPE_HINT
         print(json.dumps(result, indent=2, ensure_ascii=True))
         if "error" in result:
             raise SystemExit(1)
