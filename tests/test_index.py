@@ -3,6 +3,38 @@ from test_regressions import ProviderCase
 
 
 class Index(ProviderCase):
+    def test_unicode_recall_preserves_display_text(self):
+        for scope, stored in [("first", "Éclair"), ("second", "E\u0301clair")]:
+            self.open(agent_workspace=scope)
+            text = f"{stored} editor setting"
+            fid = self.save(text, entities=[stored])
+            for query in ("éclair", "e\u0301clair"):
+                with self.subTest(stored=stored, query=query):
+                    hits = self.call("recall", query=query)["results"]
+                    self.assertEqual([r["id"] for r in hits], [fid])
+                    self.assertEqual(hits[0]["text"], text)
+                with self.subTest(stored=stored, automatic=query):
+                    hits = self.p._search(query, automatic=True)
+                    self.assertEqual([r["id"] for r in hits], [fid])
+
+        indic = "प्रोजेक्ट"
+        self.save("Amber console", entities=[indic])
+        self.assertIn("Amber console", self.p.prefetch(indic))
+
+    def test_unicode_recall_existing_index(self):
+        # Unlike Latin accents, decomposed Hangul is distinct in FTS5.
+        decomposed = "\u1112\u1161\u11ab\u1100\u1173\u11af"
+        text = f"{decomposed} keyboard"
+        fid = self.save(text)
+        with self.p._conn as db:
+            db.execute("UPDATE facts_fts SET body=? WHERE rowid=?", (text, fid))
+            db.execute("PRAGMA user_version=2")
+        self.p.shutdown()
+        self.open()
+        for spelling in ("한글", decomposed):
+            hits = self.call("recall", query=spelling)["results"]
+            self.assertEqual([(r["id"], r["text"]) for r in hits], [(fid, text)])
+
     def test_candidate_bounds(self):
         for i in range(280):
             self.save(f"Adapter status sample {i}", entities=[f"node{i:05d}"])
