@@ -1527,6 +1527,9 @@ class AigentxMemoryProvider(MemoryProvider):
     def handle_tool_call(self, tool_name: str, args: dict[str, Any], **kwargs) -> str:
         if not isinstance(args, dict):
             return json.dumps({"error": "invalid_input"})
+        # Strict clients send null for unused options. Required fields still
+        # fail validation when missing; keep false, zero and nested values.
+        args = {k: v for k, v in args.items() if v is not None}
         if tool_name in ("aigentx_forget", "aigentx_restore", "aigentx_history"):
             fid = args.get("id")
             if type(fid) is not int or not 1 <= fid < (1 << 63):
