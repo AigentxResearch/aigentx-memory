@@ -94,6 +94,7 @@ sqlite3 ~/.hermes/profiles/myprofile/aigentx_memory.db ".backup ~/aigentx-memory
 4. Start a new session.
 
 Back up before updating; databases migrate automatically on first open with new code.
+The schema v4 upgrade rebuilds the search index for active facts to add adjacent Han characters and selected spelling variants. It does not translate facts or rewrite their display text. Stop older sessions before upgrading. Older builds that support only v3 cannot open v4; restore the matching pre-upgrade backup to roll back.
 
 ### Search index recovery
 
