@@ -45,6 +45,8 @@ class CaptureIntent(ProviderCase):
                 ('Remember that my normal meeting day is Tuesday. Today I am tired.',
                  'My normal meeting day is Tuesday'),
                 ('Remember that my default theme is “Solar Blue”.', 'My default theme is Solar Blue'),
+                ('Remember that I bought the book "The Hobbit".', 'I bought The Hobbit'),
+                ('Remember I use "VS Code" for programming.', 'I use VS Code for programming'),
             ]):
                 with self.subTest(mode=mode, turn=turn):
                     self.p.on_turn_start(i, turn)
@@ -54,6 +56,9 @@ class CaptureIntent(ProviderCase):
                          'Remember my editor is Vim today.',
                          'Remember that my editor is Vim. Only for today.',
                          'Remember that my editor is Vim. Actually, do not remember it.',
+                         'Remember I use "Remember my code" for programming.',
+                         'Remember I use "VS Code". Never save this.',
+                         'Remember that I said "Use Vim".',
                          'Remember that he said "I prefer tea".'):
                 with self.subTest(mode=mode, turn=turn):
                     self.p.on_turn_start(10, turn)

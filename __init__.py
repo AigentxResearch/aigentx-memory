@@ -218,7 +218,10 @@ def _uncertain_capture(text):
     # literal setting value from a quoted instruction or example.
     if _MANUAL_SAVE.search(text):
         text = re.sub(
-            r'''(\bmy [\w -]{1,50} is )(?:(['"])[\w.+ -]{1,48}\2|“[\w.+ -]{1,48}”)''',
+            r'(\bmy [\w -]{1,50} is |\bremember (?:that )?I '
+            r'(?:use|own|bought|read|prefer|like|love|play|watch)(?: the (?:book|app|film|game))? )'
+            r'''(?!['"“]\s*(?:please|remember|save|store|forget|ignore|use|delete)\b)'''
+            r'''(?:(['"])[\w.+ -]{1,48}\2|“[\w.+ -]{1,48}”)''',
             lambda m: m[1] + m[0][len(m[1]) + 1:-1], text, flags=re.I,
         )
         # A standalone personal aside is not a duration qualifier. Do not
