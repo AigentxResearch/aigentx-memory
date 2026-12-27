@@ -143,6 +143,15 @@ _UNTRUSTED = re.compile(
     re.I | re.M | re.S,
 )
 _DENY = re.compile(
+    r"(?:याद|सेव|सहेज|दर्ज)\s*(?:मत|नहीं|न)\s*(?:रख|कर|कीज)|"
+    r"(?:मत|नहीं|न)\s*(?:याद रख|सेव कर|सहेज)|"
+    r"\bno\s+(?:(?:lo|la|me)\s+)?(?:guardes?|recuerdes|memorices|almacenes)\b|"
+    r"\bn[ãa]o\s+(?:salv[ae]r?|guard[ae]r?|memorize|registre|lembre)\b|"
+    r"\bne\s+(?:\w+\s+){0,2}(?:m[ée]moris\w*|sauvegard\w*|gard\w*|retiens?)\s+pas\b|"
+    r"\bnicht\s+(?:speichern|merken|aufzeichnen)\b|"
+    r"\b(?:speicher(?:e|n)?|merk(?:e|en)?|behalte)\b[^.!?\n]{0,40}\bnicht\b|"
+    r"لا\s+(?:تحفظ|تسجل|تتذكر|تخزن)|(?:不要|别|請勿|请勿|不许)(?:记住|保存|记录|记下|储存)|"
+    r"(?:覚え|記憶し|保存し|記録し|残さ)ないで|"
     r"\b(?:not|do not|don['’]?t|never|not to|no need to)\s+(?:save|remember|store|record|retain|memorize)|"
     r"\b(?:yaad(?!\s+(?:rakhna|rakho|rakh lo|karo|kar lo)\s+ki\b)|save|store|remember)\b[^.!?\n]{0,35}\b(?:mat|mt|na karna|(?:nahi|nhi)(?!\s+to\b))\b|"
     r"\b(?:save|store|remember)\s+(?:nothing|none)\b|"
@@ -187,6 +196,28 @@ class _Turn(NamedTuple):
     action: str
     targets: frozenset
     saved: threading.Event
+
+
+_LOCAL_REQUEST = re.compile(
+    r"^(?:(?:याद रखो कि|recuerda que|retiens que|merke dir,? dass|lembre que|تذكر أنني)\s+"
+    r"(?=\S+\s+\S)|请记住(?=.{4,})|(?=.{4,}と覚えておいて[。！]?$))",
+    re.I,
+)
+_UNCERTAIN = re.compile(
+    r'[¿？؟“”«»「」『』"]|(?:^|\s)\x27[^\n]+\x27|'
+    r'\b(?:today|tomorrow|for now|temporarily|maybe|perhaps|shayad|hoy|quizás|'
+    r'aujourd[’\x27]hui|peut-être|heute|vielleicht|hoje|talvez|اليوم|ربما)\b|'
+    # A separate paragraph about today's mood need not qualify a prior save.
+    r'^[^\n]*\baaj\b|आज|शायद|今天|也许|今日|かもしれない',
+    re.I,
+)
+
+
+def _uncertain_capture(text):
+    # Keep existing explicit polite manual requests, not ordinary questions.
+    return _UNCERTAIN.search(text) or (
+        '?' in text and not re.fullmatch(r'(?:can|could) you remember [^?\n]+\?', text, re.I)
+    )
 
 
 _MANUAL_SAVE = re.compile(
@@ -778,8 +809,10 @@ class AigentxMemoryProvider(MemoryProvider):
                     True, request[1].lower(), _revision_ids(text[request.end() :])
                 )
                 return
-            manual = self.mode == "manual" and not _MANUAL_SAVE.search(text)
-            self._reset_turn(bool(manual or _DENY.search(text)))
+            manual = self.mode == "manual" and not (
+                _MANUAL_SAVE.search(text) or _LOCAL_REQUEST.match(text)
+            )
+            self._reset_turn(bool(manual or _DENY.search(text) or _uncertain_capture(text)))
 
     def on_session_switch(self, new_session_id, **kwargs):
         with self._lock:
@@ -1362,8 +1395,9 @@ class AigentxMemoryProvider(MemoryProvider):
                 or _contains_secret(text)
             ):
                 return
-            trigger = _TRIGGER.match(text)
-            if not trigger or re.search(
+            localized = _LOCAL_REQUEST.match(text)
+            trigger = localized or _TRIGGER.match(text)
+            if not trigger or _uncertain_capture(text) or re.search(
                 r"[?\n]|\b(?:kya|kaise|kab|remember to|tomorrow|aaj|today|for now|temporarily)\b",
                 text,
                 re.I,
@@ -1386,7 +1420,7 @@ class AigentxMemoryProvider(MemoryProvider):
                 "is",
             }:
                 return
-            if len(text.split()) < 3 or re.search(r"[.!]\s+\S", text):
+            if (not localized and len(text.split()) < 3) or re.search(r"[.!。！।]\s*\S" if localized else r"[.!]\s+\S", text):
                 return
             kind = "preference" if re.search(r"pasand|prefer", text, re.I) else "fact"
             self._add_fact(text, kind=kind, source="user", trust=0.95, turn=turn)

@@ -1,0 +1,57 @@
+from test_regressions import ProviderCase
+
+
+class CaptureIntent(ProviderCase):
+    def test_clear_requests_and_uncertain_turns(self):
+        requests = (
+            'Remember that I prefer tea', 'Yaad rakho mujhe chai pasand hai',
+            'याद रखो कि मुझे चाय पसंद है', 'Recuerda que prefiero té',
+            'Retiens que je préfère le thé', 'Merke dir, dass ich Tee bevorzuge',
+            'Lembre que prefiro chá', 'تذكر أنني أفضل الشاي',
+            '请记住我喜欢喝茶。', '紅茶が好きだと覚えておいて。',
+        )
+        for i, text in enumerate(requests):
+            with self.subTest(request=text):
+                self.open(agent_workspace=f'smart{i}')
+                self.p.on_turn_start(1, text)
+                self.p.sync_turn(text, '')
+                self.assertEqual([r['text'] for r in self.items()], [text])
+                self.open(agent_workspace=f'manual{i}', mode='manual')
+                self.p.on_turn_start(1, text)
+                self.assertIn('id', self.call('remember', text=text))
+        for i, text in enumerate((
+            'I prefer tea today', 'I prefer tea?', 'I prefer “tea or coffee”',
+            'Yaad rakho aaj chai chahiye', 'याद रखो कि आज चाय चाहिए',
+            'Recuerda que hoy prefiero té', 'Retiens que je préfère le thé aujourd’hui',
+            'Merke dir, dass ich heute Tee bevorzuge', 'Lembre que hoje prefiro chá',
+            'تذكر أنني أفضل الشاي اليوم', '请记住我今天想喝茶。', '今日だけ紅茶だと覚えておいて。',
+            '请记住我喜欢喝茶吗？', 'تذكر أنني أفضل الشاي؟', 'Remember that maybe I prefer tea',
+            '«Recuerda que prefiero té»', 'Remember that I prefer tea. No guardes esto.',
+        )):
+            with self.subTest(uncertain=text):
+                self.open(agent_workspace=f'uncertain{i}')
+                self.p.on_turn_start(1, text)
+                self.p.sync_turn(text, '')
+                self.p.on_memory_write('add', 'memory', 'Tea is preferred')
+                self.call('remember', text='Tea is preferred')
+                self.assertEqual([r['text'] for r in self.items()], [])
+
+    def test_denial_controls_entire_turn(self):
+        for text in (
+            'Never save this', 'Isko yaad mat rakhna', 'इसे याद मत रखना',
+            'इसे सेव न करें', 'No guardes esto', 'No lo recuerdes',
+            'Ne mémorise pas ceci', 'Ne sauvegarde pas ça',
+            'Bitte nicht speichern', 'Speichere das nicht',
+            'Não salve isso', 'Não guarde isto', 'لا تحفظ هذا',
+            'لا تتذكر هذا', '不要记住这件事', '别保存这个',
+            'これを覚えないで', '保存しないでください',
+        ):
+            with self.subTest(text=text):
+                self.p.on_turn_start(1, text)
+                self.p.sync_turn(text, '')
+                self.p.on_memory_write('add', 'memory', 'Orchid prefers blue')
+                result = self.call('remember', text='Orchid prefers green')
+                self.assertEqual(result.get('error'), 'capture_blocked')
+                self.assertEqual(self.items(), [])
+        self.p.on_turn_start(2, 'Remember that I prefer tea')
+        self.assertIn('id', self.call('remember', text='I prefer tea'))
