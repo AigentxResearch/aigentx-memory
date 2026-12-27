@@ -277,6 +277,43 @@ def _tokens(text: str) -> List[str]:
     return tokens
 
 
+# Split before pairing, so adjacent filler words cannot create bridging hits.
+_HAN_FILLER = re.compile(
+    r"今天|明天|昨天|每天|現在|现在|最近|经常|通常|平时|有时|以前|以后|"
+    r"今日|明日|昨日|毎日|毎週|毎月|今回|今度|毎回|普段|必要|可能|大切|大事|"
+    # Remove intent phrases as a unit: 我想 and 想要 are not two clues.
+    r"想知道|想了解|想要|希望|打算|认为|觉得|准备|计划|知道|倾向|愿意|想问|"
+    r"需要|可以|应该|必须|喜欢|什么|怎么|哪个|我的|我们|这个|那个|时间|时候"
+)
+_HAN_PAIR = re.compile(r"(?=([\u3400-\u9fff]{2}))")
+_ROMAN_VARIANTS = {"naashte": "nashte", "daftaar": "daftar"}
+
+
+def _search_terms(tokens):
+    """Expand search copies only, never identifiers, entities or stored values."""
+    terms = set(tokens)
+    for token in tokens:
+        if any(c.isdigit() for c in token):
+            continue
+        if not token.isascii():
+            for span in _HAN_FILLER.split(token):
+                terms.update(_HAN_PAIR.findall(span))
+        if len(token) < 4:
+            continue
+        if token in _ROMAN_VARIANTS:
+            terms.add(_ROMAN_VARIANTS[token])
+        elif not token.isascii():
+            # Keep matras and Arabic base letters. Strip only vowel marks,
+            # Hindi nukta and accents on Latin words, not marks globally.
+            fallback = re.sub(r"[\u064b-\u0652\u093c]", "", token)
+            if all("LATIN" in unicodedata.name(c, "") for c in token):
+                fallback = "".join(c for c in unicodedata.normalize("NFD", token)
+                                   if not unicodedata.combining(c))
+            if len(fallback) >= 4:
+                terms.add(fallback)
+    return terms
+
+
 def _content_tokens(text: str) -> List[str]:
     return [t for t in _tokens(text) if t not in _STOPWORDS]
 
@@ -620,7 +657,7 @@ class AigentxMemoryProvider(MemoryProvider):
         os.close(fd)
         db = sqlite3.connect(str(self._db_path), check_same_thread=False)
         try:
-            if db.execute("PRAGMA user_version").fetchone()[0] > 3:
+            if db.execute("PRAGMA user_version").fetchone()[0] > 4:
                 raise ValueError("Newer Aigentx database")
             if os.name == "posix":
                 self._db_path.chmod(0o600)
@@ -635,7 +672,7 @@ class AigentxMemoryProvider(MemoryProvider):
             db.execute("PRAGMA busy_timeout=5000")
             db.execute("BEGIN IMMEDIATE")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version > 3:
+            if version > 4:
                 raise ValueError("Newer Aigentx database")
             # Never manufacture an empty source table over an existing index.
             if not db.execute("PRAGMA table_info(facts)").fetchone() and (
@@ -686,9 +723,9 @@ class AigentxMemoryProvider(MemoryProvider):
             # Matching row IDs don't prove the FTS segment pages are readable.
             # Check before even deleting old entries during a v2 upgrade.
             rebuilt = self._check_search_index(db)
-            # Version 3 normalizes FTS bodies and aliases. Rebuild once inside
-            # this transaction, using the active-only repair path below.
-            if version < 3 and not rebuilt:
+            # Version 4 adds search-only terms. Rebuild once inside this
+            # transaction, using the active-only repair path below.
+            if version < 4 and not rebuilt:
                 db.execute("DELETE FROM facts_fts")
             # Repair legacy/partial indexes without reactivating retired rows.
             db.execute(
@@ -710,7 +747,7 @@ class AigentxMemoryProvider(MemoryProvider):
             # Reconcile provenance from the committed native files (never
             # import text that has no existing mirror).
             self._reconcile_legacy_origins(db)
-            db.execute("PRAGMA user_version=3")
+            db.execute("PRAGMA user_version=4")
             if rebuilt:
                 db.execute("INSERT INTO facts_fts(facts_fts) VALUES('integrity-check')")
                 if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
@@ -1043,6 +1080,8 @@ class AigentxMemoryProvider(MemoryProvider):
         )
         db.execute("DELETE FROM facts_fts WHERE rowid=?", (fid,))
         aliases = {term for e in entities for term in _alias_terms("".join(_tokens(e)))}
+        words = _tokens(text)
+        aliases.update(_search_terms(words) - set(words))
         body = " ".join([text, *tags, *entities, *sorted(aliases)])
         db.execute(
             "INSERT INTO facts_fts(rowid,body) VALUES(?,?)",
@@ -1186,6 +1225,9 @@ class AigentxMemoryProvider(MemoryProvider):
             for topic in topics:
                 expand.update(_TOPICS[topic].split())
             aliases = {term for word in words for term in _alias_terms(word)}
+            # Bound expansions separately; never turn a pair into an entity alias.
+            words.update(sorted(_search_terms(tokens) - set(tokens))[:48])
+            expand.update(words)
             exact = {term for term in aliases if term.startswith("axexact")}
             # Filter visibility before limiting each pool. Only hydrate the
             # winning IDs, never every entity-bearing record in this profile.
@@ -1232,8 +1274,31 @@ class AigentxMemoryProvider(MemoryProvider):
                         if matches[e] == 2:
                             exact_entities.add(e)
                 body = " ".join([f["text"], *f["tags"], *es])
-                common = words.intersection(_tokens(body))
+                common = words.intersection(_search_terms(_tokens(body)))
                 specific = common - _GENERIC_TOKENS
+                # Two overlapping pairs can be just one shared prefix. For
+                # pair-only matches require a whole segmented phrase on at
+                # least one side, not merely several windows into a prefix.
+                if not entity and len(specific) > 1 and all(
+                    len(w) == 2 and _HAN_PAIR.match(w) for w in specific
+                ):
+                    left, right = (_HAN_FILLER.sub(' ', s) for s in (query, body))
+                    if not any(
+                        run in other
+                        for source, other in ((left, right), (right, left))
+                        for run in re.findall(r'[\u3400-\u9fff]{3,}', source)
+                    ):
+                        continue
+                # A lone pair inside two longer compounds is weak evidence.
+                # A complete Han run delimited by kana, e.g. 朝食, can stand alone.
+                if len(specific) == 1 and not entity:
+                    term = next(iter(specific))
+                    if len(term) == 2 and _HAN_PAIR.match(term):
+                        boundary = rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])"
+                        if _HAN_FILLER.fullmatch(term) or not (
+                            re.search(boundary, query) and re.search(boundary, body)
+                        ):
+                            continue
                 topical = _topics(body) & topics
                 if automatic and topics and not topical:
                     continue
@@ -1248,6 +1313,7 @@ class AigentxMemoryProvider(MemoryProvider):
                     and not entity
                     and len(topical) < 2
                     and len(specific) < 2
+                    and not any(len(w) == 2 and _HAN_PAIR.match(w) for w in specific)
                     and (
                         not specific or len(next(iter(specific))) < 4 or len(words) > 3
                     )
