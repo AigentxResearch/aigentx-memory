@@ -259,7 +259,10 @@ exact SHA (step 7). **QA was skipped on this path: no QA PASS is
 recorded, posted, or reported anywhere.** Any new commit voids the
 direct choice exactly like a QA PASS; a fresh choice is required for
 the new SHA. Release and security-sensitive PRs never use this path
-(step 7 exceptions).
+(step 7 exceptions). Private security-advisory fork PRs are the one
+carve-out: they follow this same owner-choice rule, recorded privately
+on the fork-scoped PR (direct records no QA PASS); their separate stage
+authorizations (fork creation, private push, publishing) remain separate.
 
 ### 7. Final maintainer verification and merge
 
