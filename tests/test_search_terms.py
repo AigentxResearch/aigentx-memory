@@ -1,0 +1,47 @@
+from test_regressions import ProviderCase
+
+
+class SearchTerms(ProviderCase):
+    def test_search_variants_preserve_distinctions(self):
+        for num, (text, query) in enumerate([
+            ('Je préfère les épinards.', 'epinards'),
+            ('أحب القَهْوَة', 'القهوة'),
+            ('मुझे दफ़्तर जाना है', 'दफ्तर'),
+            ('Naashte mein chai', 'nashte'),
+        ]):
+            with self.subTest(text=text):
+                self.open(agent_workspace=f'case{num}')
+                fid = self.save(text)
+                hits = self.call('recall', query=query)['results']
+                self.assertEqual([(r['id'], r['text']) for r in hits], [(fid, text)])
+                self.assertIn(text, self.p.prefetch(query))
+        self.open(agent_workspace='distinct')
+        self.save('कला')
+        self.save('Éclair92')
+        self.save('nahi')
+        for query in ('किला', 'eclair92', 'Éclair93', 'haan'):
+            self.assertFalse(self.call('recall', query=query)['results'])
+
+    def test_generic_pair_is_not_enough_for_context(self):
+        self.save('我喜欢骑自行车去办公室。')
+        self.assertFalse(self.p.prefetch('我喜欢哪种电脑？'))
+
+    def test_contiguous_han_pairs_after_legacy_reopen(self):
+        old = self.save('以前は職場までバスで通った。', key='work.travel')
+        text = '職場には自転車で通うのが好きです。'
+        current = self.save(text, key='work.travel')
+        other = self.save('我早餐喜欢喝薄荷茶。')
+        self.save('職  場 and 早-餐 are not adjacent')
+        with self.p._conn as db:
+            db.execute('UPDATE facts_fts SET body=(SELECT text FROM facts WHERE id=facts_fts.rowid)')
+            db.execute('PRAGMA user_version=3')
+        self.p.shutdown()
+        self.open()
+        for query, fid in [('職場までどうやって通う？', current), ('我早餐喝什么茶？', other)]:
+            with self.subTest(query=query):
+                hits = self.call('recall', query=query)['results']
+                self.assertEqual([r['id'] for r in hits], [fid])
+                self.assertIn(f'- #{fid} ', self.p.prefetch(query))
+        self.assertEqual(next(r['text'] for r in self.items() if r['id'] == current), text)
+        self.assertIsNone(self.p._conn.execute('SELECT 1 FROM facts_fts WHERE rowid=?', (old,)).fetchone())
+        self.assertEqual(self.p._conn.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
