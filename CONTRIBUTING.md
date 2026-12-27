@@ -9,15 +9,24 @@ how fixes are verified before they reach `main`.
 - **Never commit directly to `main`.** Every change lands through a pull
   request from a separate branch.
 - **No merge without path review evidence for the exact head SHA**
-  (see the two review paths below) **and** a passing final gate re-check
-  at merge time. Ordinary PRs then merge automatically — there is no
-  universal per-PR owner-approval step. Explicit owner approval for the
-  exact PR + SHA is additionally required only for release and
-  security-sensitive PRs, and publishing a tag or GitHub release always
-  needs its own separate explicit owner approval (step 7). The
-  contributor who wrote a fix does not merge it on their own say-so, a
-  maintainer never self-approves a maintainer-authored fix, and the PR
-  author never provides the review evidence for their own PR.
+  (see the review paths below) **and** a passing final gate re-check
+  at merge time. For ordinary PRs the **maintainer authored or altered**,
+  independent QA is optional: after the maintainer's own testing and
+  green CI, the owner chooses per exact PR + SHA — send for independent
+  QA (trusted QA PASS + recorded final verification) or merge directly
+  (recorded owner direct choice + recorded final verification of the
+  maintainer's own testing; no external QA PASS is required or recorded,
+  and skipped QA is never reported as QA PASS). For PRs created by other
+  agents that the maintainer did not author or alter, the maintainer
+  independently reviews and tests the change itself and records that
+  verification for the exact SHA; no separate QA round is required.
+  Explicit owner approval for the exact PR + SHA is additionally required
+  for release and security-sensitive PRs on every path, and publishing a
+  tag or GitHub release always needs its own separate explicit owner
+  approval (step 7). The contributor who wrote a fix does not merge it
+  on their own say-so, a maintainer never self-approves a maintainer-authored
+  fix as QA, and the PR author never provides the review evidence for
+  their own PR.
 - **Synthetic data only.** Never attach or commit a real memory database,
   profile folder, chat log, screenshot containing personal data, or
   credentials — in issues, PRs, or comments. Use disposable test profiles
@@ -59,40 +68,54 @@ available locally, you can run the same validation directly:
 hermes plugins validate . --require-sdk
 ```
 
-## Workflow: QA report → verified fix → review evidence → automatic merge
+## Workflow: QA report → verified fix → review evidence → merge
 
-Two distinct review paths lead to the same automatic-merge gate. They are
-never mixed, and both are bound to the exact head SHA:
+Distinct review paths lead to the same final merge gate. They are
+never mixed, and all evidence is bound to the exact head SHA:
 
 - **Maintainer-authored PRs** (the maintainer wrote or later altered the
-  fix): an independent QA reviewer must record `QA PASS` for the exact
-  head SHA. The maintainer's own verification never substitutes for QA
-  here — that would be self-approval.
-- **External contributor / fork PRs the maintainer did not author or
-  alter:** the maintainer independently reviews the diff, reproduces the
-  bug on `main`, verifies the fix and its regression tests, and confirms
-  all 9/9 required CI checks. That exact-SHA maintainer verification is
-  sufficient evidence — no separate QA round is required. This includes
-  a fork PR authored through the trusted QA account's separate
-  contributor identity: what matters is that the contributor is
-  genuinely separate from the maintainer who verifies, the maintainer
-  did not author or alter any commit, and the PR author does not also
-  supply the review evidence for their own PR. If the
+  fix): independent QA is optional. After the maintainer's own testing
+  and green CI, the owner is asked per exact PR + SHA: **Send for QA or
+  merge directly?**
+  - *QA path:* an independent QA reviewer records `QA PASS` for the exact
+    head SHA; the maintainer then records final verification and the PR
+    merges through the gate. The maintainer's own verification never
+    substitutes for QA on this path.
+  - *Direct path:* the owner's recorded direct choice plus the
+    maintainer's recorded final verification (own testing re-check) is
+    the evidence. No external QA PASS is required or recorded, and
+    skipped QA must never be written or reported as QA PASS. A latest
+    trusted QA FAIL/BLOCKED on that SHA is an unresolved blocker and
+    denies the direct path.
+- **External contributor / other-agent fork PRs the maintainer did not
+  author or alter:** the maintainer independently reviews the diff,
+  reproduces the bug on `main`, verifies the fix and its regression
+  tests, and confirms all 9/9 required CI checks. That exact-SHA
+  maintainer verification is sufficient evidence — no separate QA round
+  is required. This includes a fork PR authored through the trusted QA
+  account's separate contributor identity: what matters is that the
+  contributor is genuinely separate from the maintainer who verifies,
+  the maintainer did not author or alter any commit, and the PR author
+  does not also supply the review evidence for their own PR. If the
   maintainer edits the contributor's fix (any maintainer-authored commit,
   including a branch update pushed by the maintainer), the PR moves to
-  the maintainer-authored path and needs fresh independent QA PASS.
+  the maintainer-authored path and needs the owner's qa|direct choice
+  for the new exact SHA.
 
 ```text
 QA files bug (issue template)
   → maintainer triages + independently verifies
     → fix branch + regression test
       → pull request (CI green)
-        → Path A (maintainer-authored): QA reviewer re-tests the PR branch,
-          then maintainer final verification of the exact SHA
-        → Path B (external fork, untouched): maintainer verifies the exact SHA
+        → maintainer-authored: owner choice per exact PR+SHA
+          → qa path: QA reviewer re-tests the PR branch, then maintainer
+            final verification of the exact SHA
+          → direct path: maintainer final verification of own testing
+            (QA skipped — never recorded as QA PASS)
+        → external fork, untouched: maintainer verifies the exact SHA
           → final gate re-check (exact SHA, latest main, 9/9 CI, no conflicts,
             zero unresolved conversations, protection intact)
-            → automatic squash-merge → verification on main → owner notified
+            → squash-merge → verification on main → owner notified
 ```
 
 ### 1. QA reports a bug
@@ -150,7 +173,15 @@ must be green: the eight stub-based regression checks
 `test (windows-latest, 3.11)` … `test (windows-latest, 3.14)`) and the
 separate mandatory `hermes-integration` check (real host SDK validation).
 
-### 6A. QA re-verification (maintainer-authored PRs)
+### 6A. Owner choice and QA re-verification (maintainer-authored PRs, qa path)
+
+After the maintainer's own testing passes and CI is green, the owner is
+asked per exact PR + SHA: **Send for QA or merge directly?** This step
+applies only when the owner chooses QA; the choice is recorded for the
+exact SHA before QA is requested (`qa_monitor.py --record-owner-choice
+<PR> <SHA> --choice qa --approved-by ashishnq --confirm-owner-approval`
+in the maintainer's automation; an approval record alone never
+substitutes for the choice).
 
 The QA reviewer re-runs the original reproduction steps from the issue
 against the PR branch (and the new regression test) and comments
@@ -163,8 +194,8 @@ required before merge. Before merging, the maintainer confirms the
 current PR head SHA still equals the QA PASS SHA. A FAIL sends the PR
 back to the contributor; the PR is not merged in that state. On PASS,
 the maintainer removes `awaiting-qa`, performs the final verification
-in step 7, records it for the exact SHA, and the PR merges automatically
-(squash) — there is no per-PR owner-approval step for ordinary PRs. The
+in step 7, records it for the exact SHA, and the PR merges through the
+gate (squash). The
 owner is notified on Telegram after the merge and post-merge
 verification on `main`.
 
@@ -192,7 +223,7 @@ This path applies only when **all** of these hold for the current head:
 - **no commit in the PR was authored or committed by the maintainer** —
   the maintainer did not author or alter the proposed fix in any way
   (a maintainer-pushed branch update counts as altering the head and
-  moves the PR to Path A), and
+  moves the PR to the maintainer-authored path), and
 - the maintainer independently reviewed the full diff, reproduced the
   bug on `main`, verified the fix plus its regression test (fails on
   `main`, passes on this head), ran the full suite, and confirmed all
@@ -205,45 +236,68 @@ comment is maintainer verification, **not** a QA verdict, and
 `MAINTAINER NOT VERIFIED @ <same-sha>` supersedes it. Any new commit
 voids the verification exactly like a QA PASS. On valid verification the
 maintainer removes `awaiting-qa` and proceeds to the final gate in
-step 7 — no separate QA round and no per-PR owner approval is
-requested. If independent QA happens to test such a PR anyway, a
+step 7 — no separate QA round and no owner choice is requested. If
+independent QA happens to test such a PR anyway, a
 trusted QA PASS for the exact SHA from an identity other than the PR
-author is also accepted as evidence; a QA PASS posted by the PR author's
-own identity never counts (no self-verification).
+author is also accepted as evidence (with recorded final verification);
+a QA PASS posted by the PR author's own identity never counts (no
+self-verification).
 
-### 7. Final maintainer verification and automatic merge
+### 6C. Direct merge (maintainer-authored PRs, owner direct choice)
 
-Ordinary PRs merge **automatically** once every gate below passes at
-merge time — there is no per-PR manual owner-approval step. The merge
-gate re-checks, fresh, immediately before merging:
+This step applies only when the owner, asked **Send for QA or merge
+directly?** for an ordinary maintainer-authored PR, chooses direct
+merge for the exact PR + SHA. The choice is recorded before merging
+(`qa_monitor.py --record-owner-choice <PR> <SHA> --choice direct
+--approved-by ashishnq --confirm-owner-approval` in the maintainer's
+automation). The PR then merges **without** an external QA PASS after
+the gate re-checks, fresh: latest head SHA exactly the recorded one,
+passing required CI, no conflicts, and no unresolved blockers — a
+latest trusted QA FAIL/BLOCKED on that SHA denies the direct path.
+The maintainer records final verification of its own testing for the
+exact SHA (step 7). **QA was skipped on this path: no QA PASS is
+recorded, posted, or reported anywhere.** Any new commit voids the
+direct choice exactly like a QA PASS; a fresh choice is required for
+the new SHA. Release and security-sensitive PRs never use this path
+(step 7 exceptions).
+
+### 7. Final maintainer verification and merge
+
+Once every gate below passes at merge time, the PR is squash-merged
+through the gate — on the qa path automatically after QA PASS, on the
+direct path after the recorded owner direct choice, and on the external
+path after recorded maintainer verification. The merge gate re-checks,
+fresh, immediately before merging:
 
 - the PR is open and its head SHA is exactly the SHA the path evidence
-  binds to (Path A: trusted QA PASS; Path B: maintainer verification of
-  an untouched external fix);
+  binds to (maintainer-authored qa path: owner's recorded `qa` choice +
+  trusted QA PASS; direct path: owner's recorded `direct` choice;
+  external path: maintainer verification of an untouched external fix);
 - the branch is fresh against the latest `main` (no stale base, no
   conflicts / clean mergeability);
 - all 9/9 required CI checks are green on that exact head;
 - branch protection on `main` still requires exactly those checks
   (any protection drift denies);
 - zero unresolved review conversations.
-- Path A additionally requires the maintainer's **final verification**
-  for the exact SHA, performed *after* the independent QA PASS and
-  recorded for that SHA. Final verification never replaces QA PASS —
-  that separation is what prevents self-approval. Path B needs no
-  separate final-verification record: the exact-SHA maintainer
-  verification is the evidence.
+- Maintainer-authored paths additionally require the maintainer's
+  **final verification** for the exact SHA, recorded for that SHA: on
+  the qa path it is performed *after* the independent QA PASS and never
+  replaces QA PASS; on the direct path it is the re-check of the
+  maintainer's own testing and is **not** QA evidence — no QA PASS is
+  recorded for it. The external path needs no separate final-verification
+  record: the exact-SHA maintainer verification is the evidence.
 
 If anything fails or has changed, the merge **stops** and the PR is
-reverified (a new commit voids the QA PASS, the maintainer verification
-and any recorded final verification for the old SHA; fresh evidence is
-required). When all gates pass, the PR is squash-merged automatically,
-the fix branch is deleted, the linked issue auto-closes, the change is
-verified on `main` (step 8), and the owner is notified on Telegram.
-Force-pushing `main` is prohibited.
+reverified (a new commit voids the QA PASS, the direct choice, the
+maintainer verification and any recorded final verification for the
+old SHA; fresh evidence is required). When all gates pass, the PR is
+squash-merged, the fix branch is deleted, the linked issue
+auto-closes, the change is verified on `main` (step 8), and the owner
+is notified on Telegram. Force-pushing `main` is prohibited.
 
 **Exceptions that are not ordinary PRs** keep the explicit
 owner-approval requirement on top of every gate above (recorded for the
-exact PR + SHA before merge):
+exact PR + SHA before merge), and a direct choice waives none of it:
 
 - release PRs (release branch/title/version bump), and
 - security-sensitive changes (CI workflows, branch protection,
@@ -254,7 +308,7 @@ requires its own separate explicit owner approval.
 
 ### 8. Post-merge confirmation
 
-After an automatic merge, the maintainer verifies the original steps
+After a merge, the maintainer verifies the original steps
 now behave correctly on `main` (full suite + reproduction steps) and
 notes the outcome on the closed issue/PR; the owner is notified on
 Telegram. Regressions found here
@@ -302,8 +356,8 @@ GitHub defaults (`bug`, `enhancement`, `documentation`, `duplicate`,
 | `verified` | Maintainer independently reproduced this |
 | `needs-repro` | Could not reproduce yet; more information needed |
 | `regression` | Previously working behavior broke |
-| `awaiting-qa` | Fix is ready for review evidence (Path A: QA re-verification; Path B: maintainer verification of an untouched external fork PR) |
-| `awaiting-owner-approval` | Exception PRs only (release / security-sensitive): path review evidence complete for the exact head SHA; waiting for explicit owner approval. Ordinary PRs merge automatically and never carry this label |
+| `awaiting-qa` | Fix is ready for review evidence (maintainer-authored: owner qa|direct choice pending or QA re-verification after a qa choice; external untouched: maintainer verification) |
+| `awaiting-owner-approval` | Exception PRs only (release / security-sensitive): path review evidence complete for the exact head SHA; waiting for explicit owner approval. Ordinary PRs never carry this label |
 
 ## Repository settings (owner/maintainer only)
 
@@ -322,15 +376,16 @@ this repo are the reviewed source of truth for what should be applied:
   force pushes or deletions. This is a solo-owner setup, so
   `required_approving_review_count` is `0`: a pull request is still
   required, and the merge gate is the process above — path review
-  evidence (Path A trusted QA PASS + recorded final maintainer
-  verification, or Path B maintainer verification of an untouched
-  external fix) for the exact current head SHA, fresh against the
+  evidence (maintainer-authored: owner's recorded `qa` choice + trusted
+  QA PASS + recorded final maintainer verification, or owner's recorded
+  `direct` choice + recorded final maintainer verification with QA
+  skipped and never recorded as QA PASS; external untouched: maintainer
+  verification) for the exact current head SHA, fresh against the
   latest `main`, with 9/9 required CI, no conflicts, zero unresolved
-  conversations, and protection intact. Ordinary PRs then merge
-  automatically; explicit owner approval for the exact PR + SHA is
-  additionally required only for release and security-sensitive PRs
-  (step 7). Branch protection itself
-  is unchanged by the two review paths.
+  conversations, and protection intact. Explicit owner approval for
+  the exact PR + SHA is additionally required for release and
+  security-sensitive PRs on every path (step 7). Branch protection
+  itself is unchanged by the review paths; this workflow never bypasses it.
 
   ```sh
   gh api --method PUT \
@@ -346,7 +401,7 @@ this repo are the reviewed source of truth for what should be applied:
   gh label create verified --color 0E8A16 --description "Maintainer independently reproduced this" --force
   gh label create needs-repro --color C5DEF5 --description "Could not reproduce yet; more information needed" --force
   gh label create regression --color D93F0B --description "Previously working behavior broke" --force
-  gh label create awaiting-qa --color D4C5F9 --description "Fix is ready for QA re-verification" --force
+  gh label create awaiting-qa --color D4C5F9 --description "Fix is ready for review evidence" --force
   gh label create awaiting-owner-approval --color 5319E7 --description "Exception PRs only (release/security-sensitive): evidence complete; waiting for owner approval for exact PR+SHA" --force
   ```
 
