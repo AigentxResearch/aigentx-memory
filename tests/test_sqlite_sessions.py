@@ -1,5 +1,7 @@
 """Independent SQLite sessions on disposable homes only."""
+import errno
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -294,3 +296,58 @@ finally:
         self.assertEqual(self.call('health')['error'], 'storage_io_error')
         self.open()
         self.assertIn('green', self.p.prefetch('Sunbird'))
+    def test_short_database_is_preserved_and_reported(self):
+        self.save('Synthetic bluebell')
+        size = self.p._conn.execute('PRAGMA page_size').fetchone()[0]
+        self.p.shutdown()
+        path = self.home / 'aigentx_memory.db'
+        short = path.read_bytes()[:-4 * size]
+        self.assertGreater(len(short), size)
+        path.write_bytes(short)
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.open()
+        self.assertEqual(path.read_bytes(), short)
+        for op in ('health', 'remember'):
+            self.assertEqual(self.call(op, text='Synthetic'), {'error': 'database_corrupt'})
+
+    def test_peer_shutdown_leaves_live_wal_to_sqlite(self):
+        peer = self.p
+        self.open()
+        self.save('Synthetic peony')
+        wal = self.home / 'aigentx_memory.db-wal'
+        self.assertGreater(wal.stat().st_size, 0)
+        peer.shutdown()
+        self.assertGreater(wal.stat().st_size, 0)
+        self.p.shutdown()
+        self.open()
+        self.assertIn('peony', self.p.prefetch('peony'))
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Regular-file mknod')
+    def test_private_creation_without_hard_links(self):
+        self.p.shutdown()
+        self.home = self.home / 'new #1 ? café'
+        with patch.object(os, 'link', side_effect=OSError(errno.EOPNOTSUPP, 'unsupported')):
+            self.open()
+            self.assertEqual((self.home / 'aigentx_memory.db').stat().st_mode & 0o777, 0o600)
+            fid = self.save('Orchid notebook')
+            self.p.shutdown()
+            self.open()
+            self.assertEqual(self.items()[0]['id'], fid)
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX atomic creation')
+    def test_concurrent_creator_preserves_winner(self):
+        self.p.shutdown()
+        self.home = self.home / 'new'
+        link = os.link
+        winner = ax.plugin.memory_factory()
+        self.addCleanup(winner.shutdown)
+
+        def race(src, dst):
+            with patch.object(os, 'link', link):
+                winner.initialize('winner', hermes_home=self.home)
+                winner.handle_tool_call('aigentx_remember', {'text': 'Orchid winner'})
+            return link(src, dst)
+
+        with patch.object(os, 'link', race):
+            self.open()
+        self.assertEqual([item['text'] for item in self.items()], ['Orchid winner'])

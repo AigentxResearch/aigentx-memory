@@ -54,6 +54,24 @@ class IndexRecovery(ProviderCase):
     def test_repair_on_upgrade(self):
         self.check_recovery(2)
 
+    def test_refresh_only_updates_outdated_metadata(self):
+        current = self.save('Synthetic cobalt notebook')
+        stale = self.save('Synthetic amber pencil')
+        with self.p._conn as db:
+            db.execute('UPDATE facts SET canonical=? WHERE id=?', ('legacy form', stale))
+            db.execute('CREATE TABLE refreshed (fid INTEGER)')
+            db.execute('CREATE TRIGGER track_refresh AFTER UPDATE OF canonical ON facts '
+                       'BEGIN INSERT INTO refreshed VALUES (NEW.id); END')
+            db.execute('DELETE FROM facts_fts')
+        self.p.shutdown()
+        self.open()
+        db = self.p._conn
+        self.assertEqual([r[0] for r in db.execute('SELECT fid FROM refreshed')], [stale])
+        self.assertIn('cobalt', self.p.prefetch('cobalt notebook'))
+        self.assertEqual(self.save('Synthetic cobalt notebook'), current)
+        self.assertEqual(self.save('Synthetic amber pencil'), stale)
+        self.assertEqual(len(self.items()), 2)
+
     def test_repair_current(self):
         self.check_recovery(3)
 

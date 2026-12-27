@@ -522,6 +522,8 @@ class AigentxMemoryProvider(MemoryProvider):
                     self._init_error = "storage_io_error"
                 elif name == "SQLITE_CORRUPT_VTAB":
                     self._init_error = "index_corrupt"
+                elif name.startswith("SQLITE_CORRUPT") or name == "SQLITE_NOTADB":
+                    self._init_error = "database_corrupt"
                 else:
                     self._init_error = "initialization_failed"
                 raise
@@ -581,7 +583,14 @@ class AigentxMemoryProvider(MemoryProvider):
                 empty = Path(directory) / "empty"
                 empty.touch(mode=0o600, exist_ok=False)
                 try:
-                    os.link(empty, self._db_path)
+                    try:
+                        os.link(empty, self._db_path)
+                    except FileExistsError:
+                        raise
+                    except OSError:
+                        # Filesystems without hard links: create exclusively
+                        # without opening a descriptor on the shared inode.
+                        os.mknod(self._db_path, stat.S_IFREG | 0o600)
                 except FileExistsError:
                     if self._db_path.is_symlink():
                         raise ValueError("Refusing linked database") from None
@@ -844,10 +853,8 @@ class AigentxMemoryProvider(MemoryProvider):
             self._last_prefetch_count = 0
             conn = getattr(self, "_conn", None)
             if conn is not None:
-                try:
-                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-                except sqlite3.Error:
-                    logger.warning("Aigentx checkpoint failed during shutdown")
+                # SQLite checkpoints on last close. Do not force a WAL reset
+                # while another session may still be reading or writing.
                 try:
                     conn.close()
                 except sqlite3.Error:
@@ -1139,7 +1146,11 @@ class AigentxMemoryProvider(MemoryProvider):
     def _index(db, fid, text, tags, entities, *, preserve_canonical=False):
         # Recovery rebuilds only the search projection, not stored fact fields.
         if not preserve_canonical:
-            db.execute("UPDATE facts SET canonical=? WHERE id=?", (_canonical(text), fid))
+            canonical = _canonical(text)
+            db.execute(
+                "UPDATE facts SET canonical=? WHERE id=? AND canonical IS NOT ?",
+                (canonical, fid, canonical),
+            )
         db.execute("DELETE FROM facts_fts WHERE rowid=?", (fid,))
         aliases = {term for e in entities for term in _alias_terms("".join(_tokens(e)))}
         body = " ".join([text, *tags, *entities, *sorted(aliases)])
