@@ -238,6 +238,8 @@ def _tokens(text: str) -> List[str]:
 _HAN_FILLER = re.compile(
     r"今天|明天|昨天|每天|現在|现在|最近|经常|通常|平时|有时|以前|以后|"
     r"今日|明日|昨日|毎日|毎週|毎月|今回|今度|毎回|普段|必要|可能|大切|大事|"
+    # Remove intent phrases as a unit: 我想 and 想要 are not two clues.
+    r"想知道|想了解|想要|希望|打算|认为|觉得|准备|计划|知道|倾向|愿意|想问|"
     r"需要|可以|应该|必须|喜欢|什么|怎么|哪个|我的|我们|这个|那个|时间|时候"
 )
 _HAN_PAIR = re.compile(r"(?=([\u3400-\u9fff]{2}))")
