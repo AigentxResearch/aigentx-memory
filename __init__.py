@@ -1231,6 +1231,19 @@ class AigentxMemoryProvider(MemoryProvider):
                 body = " ".join([f["text"], *f["tags"], *es])
                 common = words.intersection(_search_terms(_tokens(body)))
                 specific = common - _GENERIC_TOKENS
+                # Two overlapping pairs can be just one shared prefix. For
+                # pair-only matches require a whole segmented phrase on at
+                # least one side, not merely several windows into a prefix.
+                if not entity and len(specific) > 1 and all(
+                    len(w) == 2 and _HAN_PAIR.match(w) for w in specific
+                ):
+                    left, right = (_HAN_FILLER.sub(' ', s) for s in (query, body))
+                    if not any(
+                        run in other
+                        for source, other in ((left, right), (right, left))
+                        for run in re.findall(r'[\u3400-\u9fff]{3,}', source)
+                    ):
+                        continue
                 # A lone pair inside two longer compounds is weak evidence.
                 # A complete Han run delimited by kana, e.g. 朝食, can stand alone.
                 if len(specific) == 1 and not entity:
