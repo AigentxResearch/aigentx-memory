@@ -214,7 +214,16 @@ _UNCERTAIN = re.compile(
 
 
 def _uncertain_capture(text):
-    # Keep existing explicit polite manual requests, not ordinary questions.
+    # Inspect the whole turn for denials separately. Here, distinguish a
+    # literal setting value from a quoted instruction or example.
+    if _MANUAL_SAVE.search(text):
+        text = re.sub(
+            r'''(\bmy [\w -]{1,50} is )(?:(['"])[\w.+ -]{1,48}\2|“[\w.+ -]{1,48}”)''',
+            lambda m: m[1] + m[0][len(m[1]) + 1:-1], text, flags=re.I,
+        )
+        # A standalone personal aside is not a duration qualifier. Do not
+        # discard suffixes such as "Only for today" or "Today only".
+        text = re.sub(r'(?<=[.!])\s+today I (?:am|feel) [\w -]{1,60}[.!]?$', '', text, flags=re.I)
     return _UNCERTAIN.search(text) or (
         '?' in text and not re.fullmatch(r'(?:can|could) you remember [^?\n]+\?', text, re.I)
     )

@@ -36,6 +36,29 @@ class CaptureIntent(ProviderCase):
                 self.call('remember', text='Tea is preferred')
                 self.assertEqual([r['text'] for r in self.items()], [])
 
+    def test_explicit_values_are_not_quoted_commands(self):
+        for mode in ('smart', 'manual'):
+            self.open(agent_workspace=mode, mode=mode)
+            for i, (turn, payload) in enumerate([
+                ('Remember that my preferred editor is "Vim".', 'My preferred editor is Vim'),
+                ("Please remember my nickname is 'Orchid'.", 'My nickname is Orchid'),
+                ('Remember that my normal meeting day is Tuesday. Today I am tired.',
+                 'My normal meeting day is Tuesday'),
+                ('Remember that my default theme is “Solar Blue”.', 'My default theme is Solar Blue'),
+            ]):
+                with self.subTest(mode=mode, turn=turn):
+                    self.p.on_turn_start(i, turn)
+                    self.assertIn('id', self.call('remember', text=payload))
+                    self.assertIn(payload, [r['text'] for r in self.items()])
+            for turn in ('Remember my editor is "Vim". Do not save this.',
+                         'Remember my editor is Vim today.',
+                         'Remember that my editor is Vim. Only for today.',
+                         'Remember that my editor is Vim. Actually, do not remember it.',
+                         'Remember that he said "I prefer tea".'):
+                with self.subTest(mode=mode, turn=turn):
+                    self.p.on_turn_start(10, turn)
+                    self.assertIn('error', self.call('remember', text='New preference'))
+
     def test_denial_controls_entire_turn(self):
         for text in (
             'Never save this', 'Isko yaad mat rakhna', 'इसे याद मत रखना',
