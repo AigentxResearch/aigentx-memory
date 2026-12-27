@@ -24,7 +24,7 @@ A real session in a disposable profile with synthetic data only: save a fact und
 
 ## Installation
 
-Requires a Hermes installation with `hermes_sdk.memory`, `Plugin.memory` and SQLite FTS5. Review the source before installing, and use a test profile first.
+Requires Hermes 1.1.0 or later with `hermes_sdk.memory`, `Plugin.memory` and SQLite FTS5. Hermes 1.1.0 is the earliest release tested for provider loading, storage and recall. Check `hermes --version` and `hermes plugins install --help` before installing; the pinned commands below require a CLI with `--ref`. Review the source and use a test profile first.
 
 ### Unpinned installation (tracks `main`)
 
@@ -43,10 +43,10 @@ hermes -p myprofile memory status
 
 ### Version-pinned installation
 
-`--ref` pins an immutable commit (full 40-character SHA). For example, the exact commit behind release `v0.2.3`:
+`--ref` pins an immutable commit (full 40-character SHA). For example, the exact commit behind release `v0.2.4`:
 
 ```sh
-hermes plugins install AigentxResearch/aigentx-memory --ref a28c4f90ba88dfda9e38af0d534154f522ce03ac --enable
+hermes plugins install AigentxResearch/aigentx-memory --ref a2ffeff7b542cfedbf4273058dd9c5c714fc19f1 --enable
 ```
 
 Other releases are listed on the [releases page](https://github.com/AigentxResearch/aigentx-memory/releases); use the tagged commit's full SHA.
@@ -61,10 +61,10 @@ hermes plugins update aigentx-memory
 
 This plugin ships no updater of its own. Updates are manual unless your Hermes host's plugin auto-update is on: the gateway's update check can apply the same tracked-git updates unattended (check with `hermes plugins auto-update`; `hermes plugins auto-update off` turns it off).
 
-Pinned installs deliberately refuse `plugins update`; move them by reinstalling at the new commit. For example, to move a pinned install to the exact commit behind release `v0.2.3`:
+Pinned installs deliberately refuse `plugins update`; move them by reinstalling at the new commit. For example, to move a pinned install to the exact commit behind release `v0.2.4`:
 
 ```sh
-hermes plugins install https://github.com/AigentxResearch/aigentx-memory.git --force --ref a28c4f90ba88dfda9e38af0d534154f522ce03ac
+hermes plugins install https://github.com/AigentxResearch/aigentx-memory.git --force --ref a2ffeff7b542cfedbf4273058dd9c5c714fc19f1
 ```
 
 For a different release, substitute that release's tagged commit full SHA from the [releases page](https://github.com/AigentxResearch/aigentx-memory/releases).
@@ -115,6 +115,8 @@ Optional profile file `aigentx-settings.json` next to the database: `{"mode":"sm
 An explicit workspace name identifies a project. When Hermes passes its generic `hermes` name or no name, the normalized working directory takes precedence, followed by the optional `project` setting. A caller sending just `hermes` still uses the shared legacy bucket. With no identity at all, writes are global. Projects can read global facts but can only change their own. Use separate profiles when a client cannot supply a distinct directory or workspace. Project filters are not a security sandbox.
 
 **Hermes 1.1.1 CLI:** A `chat -q` session using the sessions-only gateway can supply just `hermes`, even when `--in` changes the launch directory. If a directory lookup looks empty, run `python dashboard.py --home /path/to/profile scopes`, then `python dashboard.py --home /path/to/profile --workspace hermes health` to check the shared bucket. This selects existing data; it does not move facts or separate projects.
+
+To check which built-in store a mirror belongs to, the plugin can read the selected profile's `memories/USER.md` and `memories/MEMORY.md` and compare whole entries. These checks do not edit the files or import unrelated entries. Successful built-in write notifications can still create separate copies in the plugin database.
 
 Existing facts are not reassigned to a guessed directory. Review global rows and the old `hermes` bucket before reuse. On first open the local index is updated; only active rows are indexed. Built-in copies remain scoped to where they were captured; when Hermes reports a removal or replacement, obsolete mirrors of that target are retired across the profile even if capturing the replacement is blocked. Independently promoted copies are not removed.
 
