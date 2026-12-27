@@ -803,7 +803,8 @@ class AigentxMemoryProvider(MemoryProvider):
             for fid, text, tags, entities in source.execute(
                 "SELECT id,text,tags,entities FROM facts WHERE active=1"
             ):
-                self._index(clean, fid, text, json.loads(tags), json.loads(entities))
+                self._index(clean, fid, text, json.loads(tags), json.loads(entities),
+                            preserve_canonical=True)
             clean.execute("INSERT INTO facts_fts(facts_fts) VALUES('integrity-check')")
             if clean.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                 raise sqlite3.DatabaseError("Rebuilt database failed verification")
@@ -1135,8 +1136,10 @@ class AigentxMemoryProvider(MemoryProvider):
             }
 
     @staticmethod
-    def _index(db, fid, text, tags, entities):
-        db.execute("UPDATE facts SET canonical=? WHERE id=?", (_canonical(text), fid))
+    def _index(db, fid, text, tags, entities, *, preserve_canonical=False):
+        # Recovery rebuilds only the search projection, not stored fact fields.
+        if not preserve_canonical:
+            db.execute("UPDATE facts SET canonical=? WHERE id=?", (_canonical(text), fid))
         db.execute("DELETE FROM facts_fts WHERE rowid=?", (fid,))
         aliases = {term for e in entities for term in _alias_terms("".join(_tokens(e)))}
         body = " ".join([text, *tags, *entities, *sorted(aliases)])

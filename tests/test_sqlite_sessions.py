@@ -97,6 +97,18 @@ with open(sys.argv[1], 'r+b') as f:
         self.assertEqual([tuple(r) for r in db.execute('SELECT * FROM facts ORDER BY id')], before)
         self.assertIn('green', self.p.prefetch('Sunbird'))
 
+    def test_recovery_preserves_existing_canonical_value(self):
+        fid = self.save('Synthetic cobalt notebook')
+        with self.p._conn as db:
+            db.execute('UPDATE facts SET canonical=? WHERE id=?', ('legacy form', fid))
+        _, before = self.damage_pages()
+        self.open()
+        db = self.p._conn
+        self.assertEqual([tuple(r) for r in db.execute('SELECT * FROM facts ORDER BY id')], before)
+        self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+        hits = db.execute("SELECT rowid FROM facts_fts WHERE facts_fts MATCH 'cobalt'")
+        self.assertEqual([r[0] for r in hits], [fid])
+
     def test_shadow_page_recovery(self):
         current, before = self.damage_pages()
         self.open()
