@@ -518,6 +518,8 @@ class AigentxMemoryProvider(MemoryProvider):
                     self._init_error = "storage_io_error"
                 elif name == "SQLITE_CORRUPT_VTAB":
                     self._init_error = "index_corrupt"
+                elif name.startswith("SQLITE_CORRUPT") or name == "SQLITE_NOTADB":
+                    self._init_error = "database_corrupt"
                 else:
                     self._init_error = "initialization_failed"
                 raise
@@ -698,10 +700,8 @@ class AigentxMemoryProvider(MemoryProvider):
             self._last_prefetch_count = 0
             conn = getattr(self, "_conn", None)
             if conn is not None:
-                try:
-                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-                except sqlite3.Error:
-                    logger.warning("Aigentx checkpoint failed during shutdown")
+                # SQLite checkpoints on last close. Do not force a WAL reset
+                # while another session may still be reading or writing.
                 try:
                     conn.close()
                 except sqlite3.Error:
