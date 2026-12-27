@@ -991,7 +991,11 @@ class AigentxMemoryProvider(MemoryProvider):
 
     @staticmethod
     def _index(db, fid, text, tags, entities):
-        db.execute("UPDATE facts SET canonical=? WHERE id=?", (_canonical(text), fid))
+        canonical = _canonical(text)
+        db.execute(
+            "UPDATE facts SET canonical=? WHERE id=? AND canonical IS NOT ?",
+            (canonical, fid, canonical),
+        )
         db.execute("DELETE FROM facts_fts WHERE rowid=?", (fid,))
         aliases = {term for e in entities for term in _alias_terms("".join(_tokens(e)))}
         body = " ".join([text, *tags, *entities, *sorted(aliases)])
