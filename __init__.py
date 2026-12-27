@@ -234,6 +234,12 @@ def _tokens(text: str) -> List[str]:
     return tokens
 
 
+# Split before pairing, so adjacent filler words cannot create bridging hits.
+_HAN_FILLER = re.compile(
+    r"今天|明天|昨天|每天|現在|现在|最近|经常|通常|平时|有时|以前|以后|"
+    r"今日|明日|昨日|毎日|毎週|毎月|今回|今度|毎回|普段|必要|可能|大切|大事|"
+    r"需要|可以|应该|必须|喜欢|什么|怎么|哪个|我的|我们|这个|那个|时间|时候"
+)
 _HAN_PAIR = re.compile(r"(?=([\u3400-\u9fff]{2}))")
 _ROMAN_VARIANTS = {"naashte": "nashte", "daftaar": "daftar"}
 
@@ -244,8 +250,9 @@ def _search_terms(tokens):
     for token in tokens:
         if any(c.isdigit() for c in token):
             continue
-        terms.update(pair for pair in _HAN_PAIR.findall(token)
-                     if pair not in {"我喜", "喜欢", "什么", "怎么", "哪个", "我的"})
+        if not token.isascii():
+            for span in _HAN_FILLER.split(token):
+                terms.update(_HAN_PAIR.findall(span))
         if len(token) < 4:
             continue
         if token in _ROMAN_VARIANTS:
@@ -1222,6 +1229,16 @@ class AigentxMemoryProvider(MemoryProvider):
                 body = " ".join([f["text"], *f["tags"], *es])
                 common = words.intersection(_search_terms(_tokens(body)))
                 specific = common - _GENERIC_TOKENS
+                # A lone pair inside two longer compounds is weak evidence.
+                # A complete Han run delimited by kana, e.g. 朝食, can stand alone.
+                if len(specific) == 1 and not entity:
+                    term = next(iter(specific))
+                    if len(term) == 2 and _HAN_PAIR.match(term):
+                        boundary = rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])"
+                        if _HAN_FILLER.fullmatch(term) or not (
+                            re.search(boundary, query) and re.search(boundary, body)
+                        ):
+                            continue
                 topical = _topics(body) & topics
                 if automatic and topics and not topical:
                     continue

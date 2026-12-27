@@ -22,6 +22,24 @@ class SearchTerms(ProviderCase):
         for query in ('किला', 'eclair92', 'Éclair93', 'haan'):
             self.assertFalse(self.call('recall', query=query)['results'])
 
+    def test_common_time_and_modal_fragments_are_not_evidence(self):
+        for i, (text, query) in enumerate([
+            ('我今天骑自行车去上班。', '今天的天气怎么样？'),
+            ('毎日お茶を飲む必要があります。', '設定を変更する必要がありますか？'),
+            ('明天我会去办公室。', '明天的温度是多少？'),
+            ('我每天喝茶。', '每天需要运动多久？'),
+            ('毎日コーヒーを飲みます。', '毎日の予定は？'),
+            ('最近我经常坐车。', '最近我买了什么？'),
+            ('我现在可以喝茶。', '现在可以关灯吗？'),
+            ('星期五我喝茶。', '星期二去哪里？'),
+            ('日本語を勉強する。', '日本海の水温は？'),
+        ]):
+            with self.subTest(query=query):
+                self.open(agent_workspace=f'negative{i}')
+                self.save(text)
+                results = self.call('recall', query=query)['results']
+                self.assertEqual(([r['id'] for r in results], self.p.prefetch(query)), ([], ''))
+
     def test_generic_pair_is_not_enough_for_context(self):
         self.save('我喜欢骑自行车去办公室。')
         self.assertFalse(self.p.prefetch('我喜欢哪种电脑？'))
