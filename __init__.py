@@ -887,8 +887,25 @@ class AigentxMemoryProvider(MemoryProvider):
             self._prepare_database(clean)
             clean.row_factory = None
             schema = "SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY type,name"
-            if source.execute(schema).fetchall() != clean.execute(schema).fetchall():
-                raise sqlite3.DatabaseError("Unexpected recovery schema")
+            source_schema = source.execute(schema).fetchall()
+            clean_schema = clean.execute(schema).fetchall()
+            if source_schema != clean_schema:
+                source_other = [
+                    r for r in source_schema if not (r[0] == "table" and r[1] == "facts")
+                ]
+                clean_other = [
+                    r for r in clean_schema if not (r[0] == "table" and r[1] == "facts")
+                ]
+                source_cols = [r[1:] for r in source.execute("PRAGMA table_info(facts)")]
+                clean_cols = [r[1:] for r in clean.execute("PRAGMA table_info(facts)")]
+                missing_cols = [c[0] for c in clean_cols if c not in source_cols]
+                extra_cols = [c[0] for c in source_cols if c not in clean_cols]
+                if (
+                    source_other != clean_other
+                    or extra_cols
+                    or set(missing_cols) != {"other_builtin_kind"}
+                ):
+                    raise sqlite3.DatabaseError("Unexpected recovery schema")
             damaged = False
             for check in (
                 "PRAGMA integrity_check(facts_fts_data)",
@@ -913,13 +930,16 @@ class AigentxMemoryProvider(MemoryProvider):
         logger.warning("Aigentx recovered damaged search storage from verified facts")
 
     def _copy_verified_facts(self, source, clean):
-        facts = "SELECT * FROM facts ORDER BY id"
+        source_cols = [r[1] for r in source.execute("PRAGMA table_info(facts)")]
+        cols_sql = ",".join(source_cols)
+        facts = f"SELECT {cols_sql} FROM facts ORDER BY id"
         sequence = "SELECT name,seq FROM sqlite_sequence ORDER BY name"
-        columns = len(clean.execute("PRAGMA table_info(facts)").fetchall())
         with clean:
             clean.execute("BEGIN")
-            clean.executemany("INSERT INTO facts VALUES (" + ",".join(["?"] * columns) + ")",
-                              source.execute(facts))
+            clean.executemany(
+                f"INSERT INTO facts ({cols_sql}) VALUES (" + ",".join(["?"] * len(source_cols)) + ")",
+                source.execute(facts),
+            )
             clean.execute("DELETE FROM sqlite_sequence")
             clean.executemany("INSERT INTO sqlite_sequence VALUES (?,?)", source.execute(sequence))
             for fid, text, tags, entities in source.execute(
