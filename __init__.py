@@ -184,7 +184,9 @@ _REVISION_TARGET = re.compile(
 def _revision_ids(tail):
     # Parse the whole request. A year, a count or a trailing qualification is not an ID.
     parts = re.split(
-        r"\s*(?:,|\band\b|\baur\b|&)\s*", tail.strip().rstrip(".!"), flags=re.I
+        r"\s*(?:,\s*(?:\band\b|\baur\b|&)|,|\band\b|\baur\b|&)\s*",
+        tail.strip().rstrip(".!"),
+        flags=re.I,
     )
     matches = [_REVISION_TARGET.fullmatch(part) for part in parts]
     if not matches or not all(matches):
