@@ -873,7 +873,8 @@ class AigentxMemoryProvider(MemoryProvider):
         ) as clean:
             source.execute("BEGIN EXCLUSIVE")
             source.commit()
-            if source.execute("PRAGMA user_version").fetchone()[0] not in (3, 4):
+            version = source.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (3, 4):
                 raise sqlite3.DatabaseError("Unsupported recovery version")
             if source.execute("PRAGMA integrity_check(facts)").fetchall() != [("ok",)] or (
                 source.execute("PRAGMA integrity_check(sqlite_sequence)").fetchall() != [("ok",)]
@@ -890,20 +891,24 @@ class AigentxMemoryProvider(MemoryProvider):
             source_schema = source.execute(schema).fetchall()
             clean_schema = clean.execute(schema).fetchall()
             if source_schema != clean_schema:
-                source_other = [
-                    r for r in source_schema if not (r[0] == "table" and r[1] == "facts")
+                if version != 3:
+                    raise sqlite3.DatabaseError("Unexpected recovery schema")
+                expected_v3_schema = [
+                    (
+                        typ,
+                        name,
+                        tbl,
+                        sql.removesuffix(", other_builtin_kind TEXT)") + ")"
+                        if typ == "table" and name == "facts" and sql
+                        else sql,
+                    )
+                    for typ, name, tbl, sql in clean_schema
                 ]
-                clean_other = [
-                    r for r in clean_schema if not (r[0] == "table" and r[1] == "facts")
-                ]
-                source_cols = [r[1:] for r in source.execute("PRAGMA table_info(facts)")]
-                clean_cols = [r[1:] for r in clean.execute("PRAGMA table_info(facts)")]
-                missing_cols = [c[0] for c in clean_cols if c not in source_cols]
-                extra_cols = [c[0] for c in source_cols if c not in clean_cols]
+                source_xinfo = source.execute("PRAGMA table_xinfo(facts)").fetchall()
+                clean_xinfo = clean.execute("PRAGMA table_xinfo(facts)").fetchall()
                 if (
-                    source_other != clean_other
-                    or extra_cols
-                    or set(missing_cols) != {"other_builtin_kind"}
+                    source_schema != expected_v3_schema
+                    or source_xinfo != clean_xinfo[:-1]
                 ):
                     raise sqlite3.DatabaseError("Unexpected recovery schema")
             damaged = False

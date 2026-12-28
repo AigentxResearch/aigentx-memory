@@ -414,3 +414,56 @@ finally:
                 file.write(bytes(1))
         with self.assertRaises(sqlite3.DatabaseError):
             self.p.initialize('missing-col-check', hermes_home=self.home)
+
+    def test_shadow_page_recovery_rejects_generated_facts_column(self):
+        self.save('Synthetic willow note')
+        db = self.p._conn
+        db.execute('PRAGMA user_version=3')
+        db.execute('ALTER TABLE facts DROP COLUMN other_builtin_kind')
+        db.execute(
+            "ALTER TABLE facts ADD COLUMN gen_col TEXT GENERATED ALWAYS AS (text || '!') VIRTUAL"
+        )
+        db.commit()
+        size = db.execute('PRAGMA page_size').fetchone()[0]
+        roots = [
+            r[0]
+            for r in db.execute(
+                "SELECT rootpage FROM sqlite_master WHERE name LIKE 'facts_fts_%' AND rootpage > 0"
+            )
+        ]
+        self.p.shutdown()
+        path = self.home / 'aigentx_memory.db'
+        with path.open('r+b') as file:
+            for root in roots:
+                self.assertGreater(root, 1)
+                file.seek((root - 1) * size)
+                file.write(bytes(1))
+        before = path.read_bytes()
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.p.initialize('generated-col-check', hermes_home=self.home)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_shadow_page_recovery_rejects_inconsistent_v4_missing_other_builtin_kind(self):
+        self.save('Synthetic maple note')
+        db = self.p._conn
+        db.execute('PRAGMA user_version=4')
+        db.execute('ALTER TABLE facts DROP COLUMN other_builtin_kind')
+        db.commit()
+        size = db.execute('PRAGMA page_size').fetchone()[0]
+        roots = [
+            r[0]
+            for r in db.execute(
+                "SELECT rootpage FROM sqlite_master WHERE name LIKE 'facts_fts_%' AND rootpage > 0"
+            )
+        ]
+        self.p.shutdown()
+        path = self.home / 'aigentx_memory.db'
+        with path.open('r+b') as file:
+            for root in roots:
+                self.assertGreater(root, 1)
+                file.seek((root - 1) * size)
+                file.write(bytes(1))
+        before = path.read_bytes()
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.p.initialize('inconsistent-v4-check', hermes_home=self.home)
+        self.assertEqual(path.read_bytes(), before)
