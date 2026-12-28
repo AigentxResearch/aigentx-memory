@@ -73,3 +73,67 @@ class SearchTerms(ProviderCase):
         self.assertEqual(next(r['text'] for r in self.items() if r['id'] == current), text)
         self.assertIsNone(self.p._conn.execute('SELECT 1 FROM facts_fts WHERE rowid=?', (old,)).fetchone())
         self.assertEqual(self.p._conn.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+
+    def test_cjk_sentences_with_digits_index_han_pairs(self):
+        cases = [
+            ('2026年会議は東京です', ('東京',)),
+            ('2026年の会議は東京です', ('会議', '東京')),
+            ('私は3月に京都へ行きます', ('京都',)),
+            ('私は12時に昼食を食べます', ('昼食',)),
+        ]
+        for i, (text, queries) in enumerate(cases):
+            self.open(agent_workspace=f'cjk-digit-{i}')
+            fid = self.save(text)
+            for query in queries:
+                with self.subTest(text=text, query=query):
+                    hits = self.call('recall', query=query)['results']
+                    self.assertEqual([r['id'] for r in hits], [fid])
+                    self.assertIn(text, self.p.prefetch(query))
+        self.open(agent_workspace='cjk-digit-distinct')
+        self.save('Éclair92')
+        self.assertFalse(self.call('recall', query='eclair92')['results'])
+        self.assertFalse(self.call('recall', query='Éclair93')['results'])
+
+    def test_index_expands_search_variants_for_tags_and_entities(self):
+        fid_tag = self.save('Morning menu', tags=['naashte'])
+        fid_ent = self.save('Office address', entities=['daftaar'])
+        self.assertEqual([r['id'] for r in self.call('recall', query='nashte')['results']], [fid_tag])
+        self.assertEqual([r['id'] for r in self.call('recall', query='daftar')['results']], [fid_ent])
+
+    def test_existing_v4_rows_refresh_on_reopen_without_touching_retired(self):
+        cjk = self.save('2026年の会議は東京です')
+        tag = self.save('Morning menu', tags=['naashte'])
+        gone = self.save('2026年の古い東京メモ')
+        self.p.on_turn_start(1, f'Forget #{gone}')
+        self.assertTrue(self.call('forget', id=gone).get('forgotten'))
+        # Simulate an existing v4 index written by base 799fa05 (without new terms).
+        with self.p._conn as db:
+            db.execute("UPDATE facts_fts SET body='2026年の会議は東京です' WHERE rowid=?", (cjk,))
+            db.execute("UPDATE facts_fts SET body='Morning menu naashte' WHERE rowid=?", (tag,))
+            db.execute('PRAGMA user_version=4')
+            before = [tuple(r) for r in db.execute('SELECT * FROM facts ORDER BY id')]
+        self.p.shutdown()
+        self.open()
+        self.assertEqual(self.p._conn.execute('PRAGMA user_version').fetchone()[0], 4)
+        self.assertEqual(
+            [tuple(r) for r in self.p._conn.execute('SELECT * FROM facts ORDER BY id')],
+            before,
+        )
+        self.assertEqual([r['id'] for r in self.call('recall', query='東京')['results']], [cjk])
+        self.assertIn('東京', self.p.prefetch('東京'))
+        self.assertEqual([r['id'] for r in self.call('recall', query='nashte')['results']], [tag])
+        self.assertIsNone(
+            self.p._conn.execute('SELECT 1 FROM facts_fts WHERE rowid=?', (gone,)).fetchone()
+        )
+
+    def test_multiple_distinct_two_char_han_words_match(self):
+        text = '朝食は紅茶が好きです。'
+        fid = self.save(text)
+        for query in ('朝食', '紅茶', '朝食 紅茶', '朝食と紅茶'):
+            with self.subTest(query=query):
+                hits = self.call('recall', query=query)['results']
+                self.assertEqual([r['id'] for r in hits], [fid])
+                self.assertIn(text, self.p.prefetch(query))
+        self.open(agent_workspace='han-prefix-negative')
+        self.save('東京電力会社の料金です。')
+        self.assertFalse(self.call('recall', query='東京電力設備')['results'])
