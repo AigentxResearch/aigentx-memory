@@ -892,7 +892,8 @@ class AigentxMemoryProvider(MemoryProvider):
         ) as clean:
             source.execute("BEGIN EXCLUSIVE")
             source.commit()
-            if source.execute("PRAGMA user_version").fetchone()[0] not in (3, 4):
+            version = source.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (3, 4):
                 raise sqlite3.DatabaseError("Unsupported recovery version")
             if source.execute("PRAGMA integrity_check(facts)").fetchall() != [("ok",)] or (
                 source.execute("PRAGMA integrity_check(sqlite_sequence)").fetchall() != [("ok",)]
@@ -906,8 +907,29 @@ class AigentxMemoryProvider(MemoryProvider):
             self._prepare_database(clean)
             clean.row_factory = None
             schema = "SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY type,name"
-            if source.execute(schema).fetchall() != clean.execute(schema).fetchall():
-                raise sqlite3.DatabaseError("Unexpected recovery schema")
+            source_schema = source.execute(schema).fetchall()
+            clean_schema = clean.execute(schema).fetchall()
+            if source_schema != clean_schema:
+                if version != 3:
+                    raise sqlite3.DatabaseError("Unexpected recovery schema")
+                expected_v3_schema = [
+                    (
+                        typ,
+                        name,
+                        tbl,
+                        sql.removesuffix(", other_builtin_kind TEXT)") + ")"
+                        if typ == "table" and name == "facts" and sql
+                        else sql,
+                    )
+                    for typ, name, tbl, sql in clean_schema
+                ]
+                source_xinfo = source.execute("PRAGMA table_xinfo(facts)").fetchall()
+                clean_xinfo = clean.execute("PRAGMA table_xinfo(facts)").fetchall()
+                if (
+                    source_schema != expected_v3_schema
+                    or source_xinfo != clean_xinfo[:-1]
+                ):
+                    raise sqlite3.DatabaseError("Unexpected recovery schema")
             damaged = False
             for check in (
                 "PRAGMA integrity_check(facts_fts_data)",
@@ -932,13 +954,16 @@ class AigentxMemoryProvider(MemoryProvider):
         logger.warning("Aigentx recovered damaged search storage from verified facts")
 
     def _copy_verified_facts(self, source, clean):
-        facts = "SELECT * FROM facts ORDER BY id"
+        source_cols = [r[1] for r in source.execute("PRAGMA table_info(facts)")]
+        cols_sql = ",".join(source_cols)
+        facts = f"SELECT {cols_sql} FROM facts ORDER BY id"
         sequence = "SELECT name,seq FROM sqlite_sequence ORDER BY name"
-        columns = len(clean.execute("PRAGMA table_info(facts)").fetchall())
         with clean:
             clean.execute("BEGIN")
-            clean.executemany("INSERT INTO facts VALUES (" + ",".join(["?"] * columns) + ")",
-                              source.execute(facts))
+            clean.executemany(
+                f"INSERT INTO facts ({cols_sql}) VALUES (" + ",".join(["?"] * len(source_cols)) + ")",
+                source.execute(facts),
+            )
             clean.execute("DELETE FROM sqlite_sequence")
             clean.executemany("INSERT INTO sqlite_sequence VALUES (?,?)", source.execute(sequence))
             for fid, text, tags, entities in source.execute(
