@@ -546,3 +546,35 @@ class Regression(ProviderCase):
         self.assertEqual(self.call("forget", id=g2).get("error"), "not_found")
         self.p.on_turn_start(2, f"Restore #{g1}")
         self.assertEqual(self.call("restore", id=g1).get("error"), "not_found")
+
+    def test_contains_secret_catches_common_token_and_field_formats(self):
+        samples = [
+            "bot_token=SyntheticTok_1234567890",
+            "session_token=SyntheticSess_1234567890",
+            "slack_bot_token=SyntheticSlack_1234567890",
+            "aws_secret_access_key=SyntheticAws_1234567890",
+            "AWS_SECRET_ACCESS_KEY: SyntheticAws_1234567890",
+            "db_pass=SyntheticPass_123456",
+            "xoxc-" + "1234567890abcdef",
+            "xoxe-" + "1234567890abcdef",
+            "SG." + "a1b2c3d4e5f6g7h8i9j0",
+            "ya29." + "a1b2c3d4e5f6g7h8i9j0",
+            "sk_test_" + "a1b2c3d4e5f6g7h8i9j0",
+            "rk_test_" + "a1b2c3d4e5f6g7h8i9j0",
+            "ghu_" + "A1B2C3D4E5F6G7H8I9J0",
+            "ghr_" + "A1B2C3D4E5F6G7H8I9J0",
+            "gho_" + "A1B2C3D4E5F6G7H8I9J0",
+            "ghs_" + "A1B2C3D4E5F6G7H8I9J0",
+        ]
+        for value in samples:
+            with self.subTest(prefix=value[:12]):
+                self.assertTrue(ax._contains_secret(value))
+                res = self.call("remember", text=value)
+                self.assertEqual(res.get("error"), "secret_refused")
+        for benign in (
+            "max_tokens=100",
+            "db pass rate is 99%",
+            "sg.example.com is our staging host",
+        ):
+            with self.subTest(benign=benign):
+                self.assertFalse(ax._contains_secret(benign))

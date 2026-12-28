@@ -34,7 +34,7 @@ _SECRET_RE = re.compile(
     r"(?:password|passwd)\s+(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{8,}|secret\s*[:=]\s*\S+|"
     r"sk-[A-Za-z0-9_\-]{8,}|BEGIN [A-Z ]*PRIVATE KEY|ssh-rsa AAAA|"
     r"AIza[0-9A-Za-z_\-]{10,}|AKIA[0-9A-Z]{16}|"
-    r"ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9\-]{10,}|"
+    r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprsce]-[A-Za-z0-9\-]{10,}|"
     r"Bearer\s+[A-Za-z0-9_\-\.=]{10,}|"
     r"eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,})",
     re.IGNORECASE,
@@ -488,10 +488,10 @@ def _as_json_list(raw: Any) -> List[str]:
 
 
 _SENSITIVE_FIELD = re.compile(
-    r"""(?ix)\b(?:api[_ -]?key|password|passwd|pwd|secret|client[_ -]?secret|"""
-    r"""(?:access[_ -]?|refresh[_ -]?|auth[_ -]?)?token|passphrase|pin|otp|private[_ -]?key)"""
+    r"""(?ix)\b(?:api[_ -]?key|aws[_ -]?secret[_ -]?access[_ -]?key|password|passwd|pwd|db[_ -]?pass|secret|client[_ -]?secret|"""
+    r"""(?:[a-z0-9]+[_-])*token|(?:access|refresh|auth|bot|session|bearer|id|csrf)\s+token|passphrase|pin|otp|private[_ -]?key)"""
     r"""\b["']?\s*[:=]\s*\S|"""
-    r"""\b(?:AQ\.|[rs]k_live_|whsec_|hf_|gsk_|glpat-|npm_)[\w.\-]{10,}"""
+    r"""\b(?:AQ\.|[rs]k_(?:live|test)_|whsec_|hf_|gsk_|glpat-|npm_|(?-i:SG\.)|(?-i:ya29\.))[\w.\-]{10,}"""
 )
 
 
