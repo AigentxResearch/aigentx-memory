@@ -351,3 +351,119 @@ finally:
         with patch.object(os, 'link', race):
             self.open()
         self.assertEqual([item['text'] for item in self.items()], ['Orchid winner'])
+
+    def test_shadow_page_recovery_from_legacy_v3_schema(self):
+        current = self.save('Sunbird uses blue', key='sunbird.theme', entities=['Sunbird'])
+        current = self.save('Sunbird uses green', key='sunbird.theme', entities=['Sunbird'])
+        db = self.p._conn
+        db.execute('PRAGMA user_version=3')
+        db.execute('ALTER TABLE facts DROP COLUMN other_builtin_kind')
+        db.commit()
+        cols = [r[1] for r in db.execute('PRAGMA table_info(facts)')]
+        self.assertNotIn('other_builtin_kind', cols)
+        before = [tuple(r) for r in db.execute(f"SELECT {','.join(cols)} FROM facts ORDER BY id")]
+        size = db.execute('PRAGMA page_size').fetchone()[0]
+        roots = [
+            r[0]
+            for r in db.execute(
+                "SELECT rootpage FROM sqlite_master WHERE name LIKE 'facts_fts_%' AND rootpage > 0"
+            )
+        ]
+        self.p.shutdown()
+        with (self.home / 'aigentx_memory.db').open('r+b') as file:
+            for root in roots:
+                self.assertGreater(root, 1)
+                file.seek((root - 1) * size)
+                file.write(bytes(1))
+        self.open()
+        db = self.p._conn
+        self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 4)
+        self.assertEqual(
+            [tuple(r) for r in db.execute(f"SELECT {','.join(cols)} FROM facts ORDER BY id")],
+            before,
+        )
+        self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+        self.assertIn('green', self.p.prefetch('Sunbird'))
+        self.assertEqual(len(self.call('history', id=current)['results']), 2)
+
+    def test_shadow_page_recovery_rejects_unexpected_extra_table(self):
+        self.save('Synthetic cedar note')
+        with self.p._conn as db:
+            db.execute('CREATE TABLE rogue(x TEXT)')
+        self.damage_pages()
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.p.initialize('rogue-check', hermes_home=self.home)
+
+    def test_shadow_page_recovery_rejects_missing_other_column(self):
+        self.save('Synthetic birch note')
+        db = self.p._conn
+        db.execute('ALTER TABLE facts DROP COLUMN verified_at')
+        db.commit()
+        size = db.execute('PRAGMA page_size').fetchone()[0]
+        roots = [
+            r[0]
+            for r in db.execute(
+                "SELECT rootpage FROM sqlite_master WHERE name LIKE 'facts_fts_%' AND rootpage > 0"
+            )
+        ]
+        self.p.shutdown()
+        with (self.home / 'aigentx_memory.db').open('r+b') as file:
+            for root in roots:
+                self.assertGreater(root, 1)
+                file.seek((root - 1) * size)
+                file.write(bytes(1))
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.p.initialize('missing-col-check', hermes_home=self.home)
+
+    def test_shadow_page_recovery_rejects_generated_facts_column(self):
+        self.save('Synthetic willow note')
+        db = self.p._conn
+        db.execute('PRAGMA user_version=3')
+        db.execute('ALTER TABLE facts DROP COLUMN other_builtin_kind')
+        db.execute(
+            "ALTER TABLE facts ADD COLUMN gen_col TEXT GENERATED ALWAYS AS (text || '!') VIRTUAL"
+        )
+        db.commit()
+        size = db.execute('PRAGMA page_size').fetchone()[0]
+        roots = [
+            r[0]
+            for r in db.execute(
+                "SELECT rootpage FROM sqlite_master WHERE name LIKE 'facts_fts_%' AND rootpage > 0"
+            )
+        ]
+        self.p.shutdown()
+        path = self.home / 'aigentx_memory.db'
+        with path.open('r+b') as file:
+            for root in roots:
+                self.assertGreater(root, 1)
+                file.seek((root - 1) * size)
+                file.write(bytes(1))
+        before = path.read_bytes()
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.p.initialize('generated-col-check', hermes_home=self.home)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_shadow_page_recovery_rejects_inconsistent_v4_missing_other_builtin_kind(self):
+        self.save('Synthetic maple note')
+        db = self.p._conn
+        db.execute('PRAGMA user_version=4')
+        db.execute('ALTER TABLE facts DROP COLUMN other_builtin_kind')
+        db.commit()
+        size = db.execute('PRAGMA page_size').fetchone()[0]
+        roots = [
+            r[0]
+            for r in db.execute(
+                "SELECT rootpage FROM sqlite_master WHERE name LIKE 'facts_fts_%' AND rootpage > 0"
+            )
+        ]
+        self.p.shutdown()
+        path = self.home / 'aigentx_memory.db'
+        with path.open('r+b') as file:
+            for root in roots:
+                self.assertGreater(root, 1)
+                file.seek((root - 1) * size)
+                file.write(bytes(1))
+        before = path.read_bytes()
+        with self.assertRaises(sqlite3.DatabaseError):
+            self.p.initialize('inconsistent-v4-check', hermes_home=self.home)
+        self.assertEqual(path.read_bytes(), before)
