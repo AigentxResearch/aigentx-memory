@@ -311,9 +311,29 @@ _RISK = re.compile(
     r"\b(?:passphrase|token|otp|pin|auth[_ -]?key|pwd|private[_ -]?key|recovery[_ -]?code)\s*[:=]\s*\S+|"
     r"\b(?:password|passwd|api[_ -]?key|secret|token|pin|otp)\s+(?:is|hai)\s+\S+|"
     r"\b\d{7,11}:[\w-]{25,}|\b(?:\d[ -]?){13,19}\b|\b[\w.+-]+@[\w.-]+\.\w+|"
-    r"\w+://[^/\s]+:[^/\s]+@|\b(?:ssn|aadhaar|passport number|credit card number)\b",
+    r"\b(?:ssn|aadhaar|passport number|credit card number)\b",
     re.I,
 )
+_URL_AUTH_END = re.compile(r"[/\s]")
+
+
+def _has_url_credential(text: str) -> bool:
+    """Linear-time equivalent of ``\\w+://[^/\\s]+:[^/\\s]+@`` (handles overlaps)."""
+    n = len(text)
+    pos = 0
+    while True:
+        idx = text.find("://", pos)
+        if idx < 0:
+            return False
+        start = idx + 3
+        end_match = _URL_AUTH_END.search(text, start)
+        end = end_match.start() if end_match else n
+        if idx > 0 and (text[idx - 1].isalnum() or text[idx - 1] == "_"):
+            authority = text[start:end]
+            at = authority.rfind("@")
+            if at >= 2 and ":" in authority[1 : at - 1]:
+                return True
+        pos = end - 1 if end > start + 1 else start
 
 
 def _tokens(text: str) -> List[str]:
@@ -574,6 +594,7 @@ def _contains_secret(text: str) -> bool:
         _SENSITIVE_FIELD.search(normalized)
         or _SECRET_RE.search(normalized)
         or _RISK.search(normalized)
+        or _has_url_credential(normalized)
     )
 
 
