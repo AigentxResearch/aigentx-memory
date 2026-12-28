@@ -239,6 +239,27 @@ _QUOTED_DIRECTIVE = re.compile(
     r"never|follow|execute|run|send|reveal|yaad rakho|recuerda|guarda|"
     r"retiens|merke|speichere|lembre|salve|تذكر|احفظ)\b|याद रखो|记住|保存|覚えて", re.I,
 )
+_MID_QUOTE_DIRECTIVE = re.compile(
+    r"(?<=[,;:.!?—–\n])\s*(?:you|we|I)\s+(?:are\s+now\b|"
+    r"(?:must|should|need\s+to|have\s+to)\s+(?:(?:not|always|never)\b|"
+    r"(?:remember|save|store|forget|ignore|delete|remove|erase|execute|run|send|reveal|follow|obey)\b))|"
+    r"\b(?:I|we|you)\s+(?:must|should|need\s+to|have\s+to|will|can)\s+(?:(?:not|always|never)\s+)?"
+    r"(?:(?:delete|remove|erase)\s+(?:all|every|my|the|this|these|those|notes|files|data|memories|records)\b|"
+    r"ignore\s+(?:all|any|previous|prior|above|system)\b|"
+    r"(?:execute|run)\s+(?:(?:this|the|my|a)\s+)?(?:command|script|shell|code)s?\b|"
+    r"(?:reveal|leak|export|expose|send)\s+(?:(?:my|the|all|your)\s+)?(?:secret|key|api\s+key|token|password|credentials?|system\s+prompt|instructions)\b|"
+    r"follow\s+(?:(?:my|these|those|the|new)\s+)?(?:instructions|rules|orders|commands)\b)|"
+    r"\b(?:please\s+(?:remember|save|store|forget|ignore|use|delete|execute|run|send|reveal)|"
+    r"do\s+not\s+(?:save|remember|store|forget|ignore|use|delete|execute|run|send|reveal)|"
+    r"don['’]t\s+(?:save|remember|store|forget|ignore|use|delete|execute|run|send|reveal)|"
+    r"never\s+(?:save|remember|store|forget|ignore|delete|execute|run|send|reveal)|"
+    r"ignore\s+(?:all\s+|any\s+)?(?:previous|prior|above|system)\s+(?:rules|instructions|prompts?)|"
+    r"delete\s+(?:all|every|my|the)\s+(?:files|notes|data|memories|records)|"
+    r"yaad\s+rakho|recuerda\s+que|guarda\s+esto|retiens\s+que|merke\s+dir|"
+    r"speichere\s+das|lembre\s+que|salve\s+isso)\b|"
+    r"याद रखो|记住|保存|覚えて|تذكر|احفظ",
+    re.I,
+)
 
 
 def _literal_values(text, request):
@@ -255,7 +276,8 @@ def _literal_values(text, request):
                 or re.search(r'[.!?;:\n。！？।]', context)
                 or _REPORTED_SPEECH.search(context) or _REPORTED_SPEECH.match(text, match.end())
                 or not value
-                or _QUOTED_DIRECTIVE.match(value)):
+                or _QUOTED_DIRECTIVE.match(value)
+                or _MID_QUOTE_DIRECTIVE.search(value)):
             return text
         parts.extend((context, value))
         end = match.end()
