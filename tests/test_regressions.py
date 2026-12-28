@@ -593,5 +593,7 @@ class Regression(ProviderCase):
             elapsed = time.perf_counter() - start
             self.assertLess(elapsed, 0.05, f"field scan took {elapsed:.4f}s for {count} segments")
         self.assertTrue(ax._contains_secret("x--foo-token=SyntheticDash_123456"))
+        self.assertTrue(ax._contains_secret("_a-a_token=SyntheticMix_123456"))
+        self.assertTrue(ax._contains_secret("éa-1_token=SyntheticMix_123456"))
         self.assertTrue(ax._contains_secret("my-multi-part-token: SyntheticDash_123456"))
         self.assertFalse(ax._contains_secret("my-multi-part-token without assignment"))

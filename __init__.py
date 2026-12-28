@@ -498,29 +498,22 @@ _TOKEN_FIELD_SUFFIX = re.compile(r"""(?i)token\b["']?\s*[:=]\s*\S""")
 
 
 def _has_prefixed_token_field(text: str) -> bool:
-    """Linear-time check for ``(?:[a-z0-9]+[_-])+token\\b["']?\\s*[:=]\\s*\\S``."""
+    """Linear-time equivalent of ``\\b(?:[a-z0-9]+[_-])+token\\b["']?\\s*[:=]\\s*\\S``."""
     for match in _TOKEN_FIELD_SUFFIX.finditer(text):
         pos = match.start()
         if pos < 2 or text[pos - 1] not in "_-":
             continue
         i = pos - 1
-        saw_seg = False
-        valid = True
         while i >= 0 and text[i] in "_-":
             sep_pos = i
             j = sep_pos - 1
             while j >= 0 and text[j].isalnum() and text[j].isascii():
                 j -= 1
             if j == sep_pos - 1:
-                if saw_seg and text[sep_pos] == "-":
-                    return True
-                valid = False
                 break
-            saw_seg = True
-            i = j
-        if valid and saw_seg:
-            if i < 0 or not (text[i].isalnum() or text[i] == "_"):
+            if j < 0 or not (text[j].isalnum() or text[j] == "_"):
                 return True
+            i = j
     return False
 
 
