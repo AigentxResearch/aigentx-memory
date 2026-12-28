@@ -159,11 +159,11 @@ _DENY = re.compile(
     r"\b(?:do not|don['’]?t|never|not to)\s+(?:keep|write|note|record|log|capture|preserve)\s+(?:this|that|details|information)(?:\s+down)?\b|\bkeep\s+no\s+record\b|"
     r"\b(?:ye|yeh|ye\s+sab|in\s+sab(?:\s+ko)?|in\s+baaton\s+ko|baaton\s+ko|isko|is\s+ko|ise|isey|isse|usko|us\s+ko|usse|unko|unhe|inhe|is\s+baat(?:\s+ko)?|ye\s+baat|baat\s+ko|is\s+cheez(?:\s+ko)?|cheez\s+ko|kuch(?:\s+bhi)?|sab\s+kuch|details|detail|information|info)\b[^.!?\n]{0,35}\b(?:mat|mt|nahi|nhi)\s+(?:bhi\s+)?(?:rakhna|rakho|karna\s+hai|karna|karo|kro|save|store|remember|record|note|likhna|likh\w*|yaad|retain|keep)\b|"
     r"^\s*use\b[^.!?\n]{0,35}\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|karna\s+hai|karna|karo|kro)\b|"
-    r"^\s*(?:please\s+)?(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|karna\s+hai|karna|karo|kro)\b|"
+    r"(?:^|[.!?;।。！])\s*(?:please\s+)?(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|karna\s+hai|karna|karo|kro)\b|"
     r"\bmemory(?:\s+mein|\s+mai|\s+inside)\b[^.!?\n]{0,25}\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|rakh)\b|"
     r"\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|rakh)\b[^.!?\n]{0,25}\bmemory\b|"
     r"\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|karna\s+hai|karna|karo|kro)\b[^.!?\n]{0,20}\b(?:ye|yeh|isko|ise|isse|is\s+baat|details|information|kuch)\b|"
-    r"^\s*(?:please\s+)?(?:mat|mt|nahi|nhi)\s+(?:save|store|remember|record|note|likhna|likh\w*|yaad|retain|memorize|maintain)\b|"
+    r"(?:^|[.!?;।。！])\s*(?:please\s+)?(?:mat|mt|nahi|nhi)\s+(?:save|store|remember|record|note|likhna|likh\w*|yaad|retain|memorize|maintain)\b|"
     r"\b(?:mat|mt|nahi|nhi)\b[^.!?\n]{0,20}?\b(?:ye|yeh|isko|ise|isse|usko|usse|is\s+baat|baat\s+ko|details|information|kuch)\b[^.!?\n]{0,20}?\b(?:save|store|remember|record|note|likhna|likh\w*|yaad|retain|memorize)\b|"
     r"\b(?:mat|mt|nahi|nhi)\b[^.!?\n]{0,20}?\b(?:save|store|remember|record|note|likhna|likh\w*|yaad|retain|memorize)\b[^.!?\n]{0,20}?\b(?:ye|yeh|isko|ise|isse|usko|usse|is\s+baat|baat\s+ko|details|information|kuch)\b|"
     r"\b(?:mat|mt|nahi|nhi)\s+(?:save|yaad|store)|\boff the record\b|\bforget (?:this|that)\b|"
@@ -218,8 +218,12 @@ def _uncertain_capture(text):
     # literal setting value from a quoted instruction or example.
     if _MANUAL_SAVE.search(text):
         text = re.sub(
-            r'(\bmy [\w -]{1,50} is |\bremember (?:that )?I '
-            r'(?:use|own|bought|read|prefer|like|love|play|watch)(?: the (?:book|app|film|game))? )'
+            # Limit unquoting to value slots, not arbitrary first-person
+            # clauses (which can introduce reported speech or instructions).
+            r'(\bmy [\w -]{1,50} is |\bremember (?:that )?I (?:'
+            r'(?:use|own|bought|read|prefer|like|love|play|watch)(?: the (?:book|app|film|game))?|'
+            r'(?:work|live|study|volunteer) (?:at|in|near|for|with)|'
+            r'(?:named|call|called|renamed) (?:my|our|the) [\w-]+(?: [\w-]+){0,3}) )'
             r'''(?!['"“]\s*(?:please|remember|save|store|forget|ignore|use|delete)\b)'''
             r'''(?:(['"])[\w.+ -]{1,48}\2|“[\w.+ -]{1,48}”)''',
             lambda m: m[1] + m[0][len(m[1]) + 1:-1], text, flags=re.I,

@@ -47,6 +47,10 @@ class CaptureIntent(ProviderCase):
                 ('Remember that my default theme is “Solar Blue”.', 'My default theme is Solar Blue'),
                 ('Remember that I bought the book "The Hobbit".', 'I bought The Hobbit'),
                 ('Remember I use "VS Code" for programming.', 'I use VS Code for programming'),
+                ('Remember I work at "Atlas Studio".', 'I work at Atlas Studio'),
+                ('Remember that I named my project "Orchid".', 'I named my project Orchid'),
+                ('Remember I live near “Silver Lake”.', 'I live near Silver Lake'),
+                ('Remember I like "My Fair Lady".', 'I like My Fair Lady'),
             ]):
                 with self.subTest(mode=mode, turn=turn):
                     self.p.on_turn_start(i, turn)
@@ -59,6 +63,14 @@ class CaptureIntent(ProviderCase):
                          'Remember I use "Remember my code" for programming.',
                          'Remember I use "VS Code". Never save this.',
                          'Remember that I said "Use Vim".',
+                         'Remember that I said "Blue Sky".',
+                         'Remember I was told "Choose blue".',
+                         'Remember I was instructed to "Choose blue".',
+                         'Remember I use "VS Code". Please mat record karna',
+                         'Remember I work at "Atlas Studio". Do not store this.',
+                         'Remember I work at "Atlas Studio". Please mat rakhna',
+                         'Remember I work at "Atlas Studio". Nahi rakhna',
+                         'Remember I work at "Atlas Studio" today.',
                          'Remember that he said "I prefer tea".'):
                 with self.subTest(mode=mode, turn=turn):
                     self.p.on_turn_start(10, turn)
