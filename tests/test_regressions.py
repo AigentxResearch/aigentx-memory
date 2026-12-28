@@ -547,6 +547,31 @@ class Regression(ProviderCase):
         self.p.on_turn_start(2, f"Restore #{g1}")
         self.assertEqual(self.call("restore", id=g1).get("error"), "not_found")
 
+    def test_dual_builtin_origin_reports_metadata_updated(self):
+        first = self.p._add_fact("Shared native entry", kind="memory_note", source="builtin")
+        before = self.p._conn.execute(
+            "SELECT updated_at, other_builtin_kind FROM facts WHERE id=?", (first["id"],)
+        ).fetchone()
+        second = self.p._add_fact("Shared native entry", kind="user_profile", source="builtin")
+        after = self.p._conn.execute(
+            "SELECT updated_at, other_builtin_kind FROM facts WHERE id=?", (first["id"],)
+        ).fetchone()
+        self.assertTrue(second["metadata_updated"])
+        self.assertEqual(after[1], "user_profile")
+        self.assertNotEqual(before[0], after[0])
+        third = self.p._add_fact("Shared native entry", kind="user_profile", source="builtin")
+        self.assertFalse(third["metadata_updated"])
+
+    def test_review_at_preserves_microseconds_on_whole_second(self):
+        from unittest.mock import patch
+
+        with patch.object(ax, "_now", return_value="2026-12-28T12:00:00.000000+00:00"):
+            res = self.call("remember", text="Whole second note", review_days=1)
+        row = self.p._conn.execute(
+            "SELECT review_at FROM facts WHERE id=?", (res["id"],)
+        ).fetchone()
+        self.assertEqual(row[0], "2026-12-29T12:00:00.000000+00:00")
+
     def test_legacy_dual_origin_reconciles_crlf_multiline(self):
         text_crlf = "Line one\r\nLine two"
         directory = self.home / "memories"
