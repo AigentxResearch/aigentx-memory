@@ -546,3 +546,29 @@ class Regression(ProviderCase):
         self.assertEqual(self.call("forget", id=g2).get("error"), "not_found")
         self.p.on_turn_start(2, f"Restore #{g1}")
         self.assertEqual(self.call("restore", id=g1).get("error"), "not_found")
+
+    def test_oxford_comma_revision_ids(self):
+        ids = [self.save(f"Note {i}") for i in range(3)]
+        self.p.on_turn_start(1, f"Forget #{ids[0]}, #{ids[1]}, and #{ids[2]}")
+        for fid in ids:
+            self.assertTrue(self.call("forget", id=fid).get("forgotten"))
+        self.assertFalse(self.items())
+        self.p.on_turn_start(2, "Remember my notes")
+        a = self.save("Note A")
+        b = self.save("Note B")
+        c = self.save("Note C")
+        for bad in (
+            f"Forget #{a}, , #{b}",
+            f"Forget #{a},, #{b}",
+            f"Forget #{a} and and #{b}",
+            f"Forget #{a}, and, #{b}",
+            f"Forget #{a}, #{b}, and",
+            f"Forget #{a},",
+        ):
+            self.p.on_turn_start(2, bad)
+            self.assertIn("error", self.call("forget", id=a), bad)
+        self.p.on_turn_start(3, f"Forget #{a}, aur #{b}")
+        self.assertTrue(self.call("forget", id=a).get("forgotten"))
+        self.assertTrue(self.call("forget", id=b).get("forgotten"))
+        self.p.on_turn_start(4, f"Forget #{c}, & #{c}")
+        self.assertTrue(self.call("forget", id=c).get("forgotten"))
