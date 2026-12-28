@@ -1491,7 +1491,19 @@ class AigentxMemoryProvider(MemoryProvider):
                     len(w) == 2 and _HAN_PAIR.match(w) for w in specific
                 ):
                     left, right = (_HAN_FILLER.sub(' ', s) for s in (query, body))
-                    if not any(
+                    has_whole_pair = any(
+                        not _HAN_FILLER.fullmatch(term)
+                        and re.search(
+                            rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])",
+                            query,
+                        )
+                        and re.search(
+                            rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])",
+                            body,
+                        )
+                        for term in specific
+                    )
+                    if not has_whole_pair and not any(
                         run in other
                         for source, other in ((left, right), (right, left))
                         for run in re.findall(r'[\u3400-\u9fff]{3,}', source)

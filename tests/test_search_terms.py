@@ -125,3 +125,15 @@ class SearchTerms(ProviderCase):
         self.assertIsNone(
             self.p._conn.execute('SELECT 1 FROM facts_fts WHERE rowid=?', (gone,)).fetchone()
         )
+
+    def test_multiple_distinct_two_char_han_words_match(self):
+        text = '朝食は紅茶が好きです。'
+        fid = self.save(text)
+        for query in ('朝食', '紅茶', '朝食 紅茶', '朝食と紅茶'):
+            with self.subTest(query=query):
+                hits = self.call('recall', query=query)['results']
+                self.assertEqual([r['id'] for r in hits], [fid])
+                self.assertIn(text, self.p.prefetch(query))
+        self.open(agent_workspace='han-prefix-negative')
+        self.save('東京電力会社の料金です。')
+        self.assertFalse(self.call('recall', query='東京電力設備')['results'])
