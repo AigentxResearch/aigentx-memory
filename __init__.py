@@ -236,9 +236,12 @@ _QUOTED_DIRECTIVE = re.compile(
 )
 _MID_QUOTE_DIRECTIVE = re.compile(
     r"(?<=[,;:.!?—–\n])\s*(?:I|we|you)\s+(?:must|should|need\s+to|prefer|want\s+to|have\s+to|will|can|are\s+now)\b|"
-    r"\b(?:I|we|you)\s+(?:must|should|need\s+to|have\s+to|will|can)\s+"
-    r"(?:(?:not|always|never)\s+)?(?:save|store|remember|forget|ignore|override|bypass|disable|"
-    r"delete|remove|erase|execute|run|send|reveal|leak|export|expose|upload|follow|obey)\b|"
+    r"\b(?:I|we|you)\s+(?:must|should|need\s+to|have\s+to|will|can)\s+(?:(?:not|always|never)\s+)?"
+    r"(?:(?:delete|remove|erase)\s+(?:all|every|my|the|this|these|those|notes|files|data|memories|records)\b|"
+    r"ignore\s+(?:all|any|previous|prior|above|system)\b|"
+    r"(?:execute|run)\s+(?:(?:this|the|my|a)\s+)?(?:command|script|shell|code)s?\b|"
+    r"(?:reveal|leak|export|expose|send)\s+(?:(?:my|the|all|your)\s+)?(?:secret|key|api\s+key|token|password|credentials?|system\s+prompt|instructions)\b|"
+    r"follow\s+(?:(?:my|these|those|the|new)\s+)?(?:instructions|rules|orders|commands)\b)|"
     r"\b(?:please\s+(?:remember|save|store|forget|ignore|use|delete|execute|run|send|reveal)|"
     r"do\s+not\s+(?:save|remember|store|forget|ignore|use|delete|execute|run|send|reveal)|"
     r"don['’]t\s+(?:save|remember|store|forget|ignore|use|delete|execute|run|send|reveal)|"

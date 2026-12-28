@@ -217,6 +217,10 @@ class CaptureIntent(ProviderCase):
                 'Songs You Can Sing',
                 'Movies You Should Watch',
                 'Places We Will Visit',
+                'The Things You Must Remember',
+                'Games You Can Run',
+                'Rules You Should Follow',
+                'Secrets You Will Reveal',
             ):
                 with self.subTest(mode=mode, allowed=title):
                     self.p.on_turn_start(2, f'Remember my app is named "{title}".')
