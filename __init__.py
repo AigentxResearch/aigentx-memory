@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 from typing import NamedTuple
+from contextlib import closing
+from itertools import zip_longest
 import hashlib
 import os
 import json
@@ -13,7 +15,9 @@ from hermes_sdk.memory import MemoryProvider, RecallStatus, is_trivial_prompt
 import logging
 import re
 import sqlite3
+import stat
 import threading
+import tempfile
 import unicodedata
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -684,20 +688,83 @@ class AigentxMemoryProvider(MemoryProvider):
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         if self._db_path.is_symlink():
             raise ValueError("Refusing linked database")
-        fd = os.open(
-            self._db_path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600
-        )
-        os.close(fd)
-        db = sqlite3.connect(str(self._db_path), check_same_thread=False)
+        # A raw close on this inode drops other SQLite connections' POSIX
+        # locks. Close the private 0600 staging file *before* publishing it.
+        # Concurrent creators never replace or open the winner's inode.
+        if os.name == "posix" and not self._db_path.exists():
+            with tempfile.TemporaryDirectory(dir=self._db_path.parent) as directory:
+                empty = Path(directory) / "empty"
+                empty.touch(mode=0o600, exist_ok=False)
+                try:
+                    try:
+                        os.link(empty, self._db_path)
+                    except FileExistsError:
+                        raise
+                    except OSError:
+                        # Filesystems without hard links: create exclusively
+                        # without opening a descriptor on the shared inode.
+                        os.mknod(self._db_path, stat.S_IFREG | 0o600)
+                except FileExistsError:
+                    if self._db_path.is_symlink():
+                        raise ValueError("Refusing linked database") from None
+        elif os.name != "posix" and not self._db_path.exists():
+            # Windows needs no hard links. Exclusive creation never opens
+            # an existing database, even when another creator wins.
+            try:
+                self._db_path.touch(mode=0o600, exist_ok=False)
+            except FileExistsError:
+                pass
+        identity = self._db_path.lstat()
+        db = self._connect_database(identity)
+        self._conn = db
         try:
-            if db.execute("PRAGMA user_version").fetchone()[0] > 4:
+            self._prepare_database(db)
+        except sqlite3.DatabaseError as exc:
+            if not self._physical_corruption(exc) and str(exc) != "vtable constructor failed: facts_fts":
+                raise
+            # DROP TABLE can itself fail on damaged FTS shadow pages. Close
+            # the rolled-back connection before requesting exclusive access.
+            self._conn = None
+            db.close()
+            self._recover_shadow_pages(identity)
+            self._conn = self._connect_database(identity)
+            self._prepare_database(self._conn)
+
+    def _connect_database(self, identity, *, exclusive=False):
+        path = self._db_path
+        expected = path.parent.resolve(strict=True) / path.name
+
+        def check_identity():
+            current = path.lstat()
+            if not stat.S_ISREG(current.st_mode) or not os.path.samestat(identity, current):
+                raise ValueError("Refusing linked or changed database")
+
+        check_identity()
+        db = sqlite3.connect(expected.as_uri() + "?mode=rw", uri=True,
+                             timeout=0 if exclusive else 5, check_same_thread=False)
+        try:
+            # A transient link can be gone by the second lstat. Check SQLite's
+            # own filename too, before touching the journal or changing mode.
+            main = next((row[2] for row in db.execute("PRAGMA database_list")
+                         if row[1] == "main"), None)
+            if not main or Path(main).resolve(strict=True) != expected:
+                raise ValueError("Refusing redirected database")
+            check_identity()
+            if exclusive:
+                # Set before user_version or any other WAL access.
+                if db.execute("PRAGMA locking_mode=EXCLUSIVE").fetchone()[0] != "exclusive":
+                    raise sqlite3.DatabaseError("Exclusive access required")
+            elif db.execute("PRAGMA user_version").fetchone()[0] > 4:
                 raise ValueError("Newer Aigentx database")
-            if os.name == "posix":
-                self._db_path.chmod(0o600)
+            if not exclusive and os.name == "posix":
+                check_identity()
+                path.chmod(0o600, follow_symlinks=False)
+            return db
         except Exception:
             db.close()
             raise
-        self._conn = db
+
+    def _prepare_database(self, db):
         db.row_factory = sqlite3.Row
         with db:
             db.execute("PRAGMA journal_mode=WAL")
@@ -730,7 +797,7 @@ class AigentxMemoryProvider(MemoryProvider):
                     access_count INTEGER NOT NULL DEFAULT 0
                 )"""
             )
-            self._conn.execute(
+            db.execute(
                 "CREATE VIRTUAL TABLE IF NOT EXISTS facts_fts USING fts5(body)"
             )
             columns = {r[1] for r in db.execute("PRAGMA table_info(facts)")}
@@ -789,14 +856,100 @@ class AigentxMemoryProvider(MemoryProvider):
             logger.warning("Aigentx rebuilt the search index from active facts")
 
     @staticmethod
+    def _physical_corruption(exc):
+        # Python before 3.11 has no extended error names. This only permits
+        # diagnosis; the source and individual shadow tables are checked again.
+        name = getattr(exc, "sqlite_errorname", None)
+        return name in ("SQLITE_CORRUPT", "SQLITE_CORRUPT_VTAB") or (
+            name is None and str(exc) == "database disk image is malformed"
+        )
+
+    def _recover_shadow_pages(self, identity):
+        # Only a known v3/v4 store with demonstrable shadow-table damage qualifies.
+        # EXCLUSIVE must be set before the first WAL access. SQLite retains the
+        # file lock across COMMIT, including during the atomic backup below.
+        with closing(self._connect_database(identity, exclusive=True)) as source, closing(
+            sqlite3.connect(":memory:")
+        ) as clean:
+            source.execute("BEGIN EXCLUSIVE")
+            source.commit()
+            if source.execute("PRAGMA user_version").fetchone()[0] not in (3, 4):
+                raise sqlite3.DatabaseError("Unsupported recovery version")
+            if source.execute("PRAGMA integrity_check(facts)").fetchall() != [("ok",)] or (
+                source.execute("PRAGMA integrity_check(sqlite_sequence)").fetchall() != [("ok",)]
+            ):
+                raise sqlite3.DatabaseError("Source check failed")
+            # Backup cannot change a WAL destination's page size.
+            page_size = source.execute("PRAGMA page_size").fetchone()[0]
+            clean.execute(f"PRAGMA page_size={page_size}")
+            # Bound RAM use on unexpected large stores; never truncate to fit.
+            clean.execute("PRAGMA max_page_count=16384")
+            self._prepare_database(clean)
+            clean.row_factory = None
+            schema = "SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY type,name"
+            if source.execute(schema).fetchall() != clean.execute(schema).fetchall():
+                raise sqlite3.DatabaseError("Unexpected recovery schema")
+            damaged = False
+            for check in (
+                "PRAGMA integrity_check(facts_fts_data)",
+                "PRAGMA integrity_check(facts_fts_content)",
+                "PRAGMA integrity_check(facts_fts_idx)",
+                "PRAGMA integrity_check(facts_fts_docsize)",
+                "PRAGMA integrity_check(facts_fts_config)",
+            ):
+                try:
+                    if source.execute(check).fetchall() != [("ok",)]:
+                        damaged = True
+                except sqlite3.DatabaseError as exc:
+                    if not self._physical_corruption(exc):
+                        raise
+                    damaged = True
+            if not damaged:
+                raise sqlite3.DatabaseError("No physical index damage confirmed")
+            self._copy_verified_facts(source, clean)
+            # Never unlink a live DB, swap inodes or discard WAL files. Backup
+            # publishes the complete checked image in one SQLite transaction.
+            clean.backup(source)
+        logger.warning("Aigentx recovered damaged search storage from verified facts")
+
+    def _copy_verified_facts(self, source, clean):
+        facts = "SELECT * FROM facts ORDER BY id"
+        sequence = "SELECT name,seq FROM sqlite_sequence ORDER BY name"
+        columns = len(clean.execute("PRAGMA table_info(facts)").fetchall())
+        with clean:
+            clean.execute("BEGIN")
+            clean.executemany("INSERT INTO facts VALUES (" + ",".join(["?"] * columns) + ")",
+                              source.execute(facts))
+            clean.execute("DELETE FROM sqlite_sequence")
+            clean.executemany("INSERT INTO sqlite_sequence VALUES (?,?)", source.execute(sequence))
+            for fid, text, tags, entities in source.execute(
+                "SELECT id,text,tags,entities FROM facts WHERE active=1"
+            ):
+                self._index(clean, fid, text, json.loads(tags), json.loads(entities),
+                            preserve_canonical=True)
+            clean.execute("INSERT INTO facts_fts(facts_fts) VALUES('integrity-check')")
+            if clean.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise sqlite3.DatabaseError("Rebuilt database failed verification")
+            for query in (facts, sequence):
+                if any(a != b for a, b in zip_longest(source.execute(query), clean.execute(query))):
+                    raise sqlite3.DatabaseError("Recovery changed source records")
+
+    @staticmethod
     def _check_search_index(db):
         """Reset only a damaged derived index, inside the startup transaction."""
         try:
             db.execute("INSERT INTO facts_fts(facts_fts) VALUES('integrity-check')")
             return False
         except sqlite3.DatabaseError as exc:
-            # Never treat generic corruption, busy, disk or I/O errors as FTS damage.
-            if getattr(exc, "sqlite_errorname", None) != "SQLITE_CORRUPT_VTAB" or not db.in_transaction:
+            # Legacy Python lacks extended result codes. Only accept the exact
+            # FTS check failure there if all physical pages are healthy.
+            name = getattr(exc, "sqlite_errorname", None)
+            if not db.in_transaction:
+                raise
+            if name != "SQLITE_CORRUPT_VTAB" and not (
+                name is None and str(exc) == "database disk image is malformed"
+                and db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            ):
                 raise
             if db.execute("PRAGMA integrity_check(facts)").fetchone()[0] != "ok":
                 raise sqlite3.DatabaseError("Facts failed integrity check") from exc
@@ -1105,12 +1258,14 @@ class AigentxMemoryProvider(MemoryProvider):
             }
 
     @staticmethod
-    def _index(db, fid, text, tags, entities):
-        canonical = _canonical(text)
-        db.execute(
-            "UPDATE facts SET canonical=? WHERE id=? AND canonical IS NOT ?",
-            (canonical, fid, canonical),
-        )
+    def _index(db, fid, text, tags, entities, *, preserve_canonical=False):
+        # Recovery rebuilds only the search projection, not stored fact fields.
+        if not preserve_canonical:
+            canonical = _canonical(text)
+            db.execute(
+                "UPDATE facts SET canonical=? WHERE id=? AND canonical IS NOT ?",
+                (canonical, fid, canonical),
+            )
         db.execute("DELETE FROM facts_fts WHERE rowid=?", (fid,))
         aliases = {term for e in entities for term in _alias_terms("".join(_tokens(e)))}
         words = _tokens(text)
