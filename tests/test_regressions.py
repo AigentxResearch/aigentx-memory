@@ -546,3 +546,51 @@ class Regression(ProviderCase):
         self.assertEqual(self.call("forget", id=g2).get("error"), "not_found")
         self.p.on_turn_start(2, f"Restore #{g1}")
         self.assertEqual(self.call("restore", id=g1).get("error"), "not_found")
+
+    def test_worker_thread_revision_allows_active_turn_blocks_stale_context(self):
+        import threading
+
+        old = self.save("Atlas light", key="atlas.theme")
+        new = self.save("Atlas dark", key="atlas.theme")
+        other = self.save("Atlas note")
+        self.p.on_turn_start(1, f"Restore #{old}")
+        stale = contextvars.copy_context()
+        self.p.on_turn_start(2, f"Forget #{new}")
+        self.assertEqual(
+            stale.run(self.call, "restore", id=old).get("error"), "write_blocked"
+        )
+
+        def call_in_worker(provider, op, fid):
+            out = {}
+
+            def worker():
+                out["res"] = json.loads(
+                    provider.handle_tool_call("aigentx_" + op, {"id": fid})
+                )
+
+            t = threading.Thread(target=worker)
+            t.start()
+            t.join()
+            return out["res"]
+
+        # Wrong ID and wrong action remain blocked on a fresh worker thread.
+        self.assertEqual(call_in_worker(self.p, "forget", other).get("error"), "write_blocked")
+        self.assertEqual(call_in_worker(self.p, "restore", old).get("error"), "write_blocked")
+        # Authorized active turn succeeds (matches plugin-host per-RPC threading).
+        res = call_in_worker(self.p, "forget", new)
+        self.assertTrue(res.get("forgotten"), res)
+        # Session switch clears authorization for fresh worker threads.
+        self.p.on_turn_start(3, f"Forget #{other}")
+        self.p.on_session_switch("two")
+        self.assertEqual(call_in_worker(self.p, "forget", other).get("error"), "write_blocked")
+        # Non-primary context and cross-scope targets remain blocked.
+        sub = ax.plugin.memory_factory()
+        self.addCleanup(sub.shutdown)
+        sub.initialize("sub", hermes_home=self.home, agent_context="subagent")
+        sub.on_turn_start(1, f"Forget #{other}")
+        self.assertEqual(call_in_worker(sub, "forget", other).get("error"), "write_blocked")
+        proj = ax.plugin.memory_factory()
+        self.addCleanup(proj.shutdown)
+        proj.initialize("proj", hermes_home=self.home, agent_workspace="proj-x")
+        proj.on_turn_start(1, f"Forget #{other}")
+        self.assertEqual(call_in_worker(proj, "forget", other).get("error"), "not_found")
