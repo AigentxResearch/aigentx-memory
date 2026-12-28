@@ -577,3 +577,15 @@ class Regression(ProviderCase):
         self.p.on_session_switch("two")
         sync_in_worker("I prefer Amber terminal theme", session_id="one")
         self.assertEqual([r["text"] for r in self.items()], ["I prefer Emerald terminal theme"])
+
+        # Delayed sync from an earlier same-session turn that already called
+        # aigentx_remember must not be attributed to the newer active turn.
+        self.p.on_turn_start(4, "I prefer Cobalt notebooks")
+        saved = self.call("remember", text="User prefers Cobalt notebooks")
+        self.assertIn("id", saved)
+        self.p.on_turn_start(5, "I prefer Cedar notebooks")
+        sync_in_worker("I prefer Cobalt notebooks", session_id="two")
+        self.assertEqual(
+            [r["text"] for r in self.items()],
+            ["User prefers Cobalt notebooks", "I prefer Emerald terminal theme"],
+        )

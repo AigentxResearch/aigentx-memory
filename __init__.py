@@ -200,6 +200,7 @@ class _Turn(NamedTuple):
     action: str
     targets: frozenset
     saved: threading.Event
+    message_key: str = ""
 
 
 _LOCAL_REQUEST = re.compile(
@@ -1013,7 +1014,7 @@ class AigentxMemoryProvider(MemoryProvider):
             "To promote built-in memory, remember exact text first and verify success before removal."
         )
 
-    def _reset_turn(self, blocked=None, action="", targets=frozenset()):
+    def _reset_turn(self, blocked=None, action="", targets=frozenset(), message_key=""):
         # MemoryManager copies the caller context into its background queue.
         # Only the saved bit is shared, and only within the original turn.
         self._turn = _Turn(
@@ -1024,11 +1025,13 @@ class AigentxMemoryProvider(MemoryProvider):
             action,
             targets,
             threading.Event(),
+            message_key,
         )
         self._turn_context.set(self._turn)
 
     def on_turn_start(self, turn_number, message, **kwargs):
         text = (message or "").strip()
+        msg_key = _canonical(text) if text else ""
         with self._lock:
             if (
                 self.mode == "private"
@@ -1036,18 +1039,24 @@ class AigentxMemoryProvider(MemoryProvider):
                 or _contains_secret(text)
                 or _UNTRUSTED.search(text)
             ):
-                self._reset_turn(True)
+                self._reset_turn(True, message_key=msg_key)
                 return
             request = _REVISION_REQUEST.match(text)
             if request:
                 self._reset_turn(
-                    True, request[1].lower(), _revision_ids(text[request.end() :])
+                    True,
+                    request[1].lower(),
+                    _revision_ids(text[request.end() :]),
+                    message_key=msg_key,
                 )
                 return
             manual = self.mode == "manual" and not (
                 _MANUAL_SAVE.search(text) or _LOCAL_REQUEST.match(text)
             )
-            self._reset_turn(bool(manual or _DENY.search(text) or _uncertain_capture(text)))
+            self._reset_turn(
+                bool(manual or _DENY.search(text) or _uncertain_capture(text)),
+                message_key=msg_key,
+            )
 
     def on_session_switch(self, new_session_id, **kwargs):
         with self._lock:
@@ -1648,7 +1657,16 @@ class AigentxMemoryProvider(MemoryProvider):
                 return
             text = (user_content or "").strip()
             ctx_turn = self._turn_context.get()
-            turn = self._turn if ctx_turn is None else ctx_turn
+            if ctx_turn is not None:
+                turn = ctx_turn
+            elif (
+                text
+                and self._turn.message_key
+                and _canonical(text) == self._turn.message_key
+            ):
+                turn = self._turn
+            else:
+                return
             if (
                 turn is None
                 or turn.binding is not self._binding
