@@ -147,6 +147,15 @@ _UNTRUSTED = re.compile(
     re.I | re.M | re.S,
 )
 _DENY = re.compile(
+    r"(?:याद|सेव|सहेज|दर्ज)\s*(?:मत|नहीं|न)\s*(?:रख|कर|कीज)|"
+    r"(?:मत|नहीं|न)\s*(?:याद रख|सेव कर|सहेज)|"
+    r"\bno\s+(?:(?:lo|la|me)\s+)?(?:guardes?|recuerdes|memorices|almacenes)\b|"
+    r"\bn[ãa]o\s+(?:salv[ae]r?|guard[ae]r?|memorize|registre|lembre)\b|"
+    r"\bne\s+(?:\w+\s+){0,2}(?:m[ée]moris\w*|sauvegard\w*|gard\w*|retiens?)\s+pas\b|"
+    r"\bnicht\s+(?:speichern|merken|aufzeichnen)\b|"
+    r"\b(?:speicher(?:e|n)?|merk(?:e|en)?|behalte)\b[^.!?\n]{0,40}\bnicht\b|"
+    r"لا\s+(?:تحفظ|تسجل|تتذكر|تخزن)|(?:不要|别|請勿|请勿|不许)(?:记住|保存|记录|记下|储存)|"
+    r"(?:覚え|記憶し|保存し|記録し|残さ)ないで|"
     r"\b(?:not|do not|don['’]?t|never|not to|no need to)\s+(?:save|remember|store|record|retain|memorize)|"
     r"\b(?:yaad(?!\s+(?:rakhna|rakho|rakh lo|karo|kar lo)\s+ki\b)|save|store|remember)\b[^.!?\n]{0,35}\b(?:mat|mt|na karna|(?:nahi|nhi)(?!\s+to\b))\b|"
     r"\b(?:save|store|remember)\s+(?:nothing|none)\b|"
@@ -154,11 +163,11 @@ _DENY = re.compile(
     r"\b(?:do not|don['’]?t|never|not to)\s+(?:keep|write|note|record|log|capture|preserve)\s+(?:this|that|details|information)(?:\s+down)?\b|\bkeep\s+no\s+record\b|"
     r"\b(?:ye|yeh|ye\s+sab|in\s+sab(?:\s+ko)?|in\s+baaton\s+ko|baaton\s+ko|isko|is\s+ko|ise|isey|isse|usko|us\s+ko|usse|unko|unhe|inhe|is\s+baat(?:\s+ko)?|ye\s+baat|baat\s+ko|is\s+cheez(?:\s+ko)?|cheez\s+ko|kuch(?:\s+bhi)?|sab\s+kuch|details|detail|information|info)\b[^.!?\n]{0,35}\b(?:mat|mt|nahi|nhi)\s+(?:bhi\s+)?(?:rakhna|rakho|karna\s+hai|karna|karo|kro|save|store|remember|record|note|likhna|likh\w*|yaad|retain|keep)\b|"
     r"^\s*use\b[^.!?\n]{0,35}\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|karna\s+hai|karna|karo|kro)\b|"
-    r"^\s*(?:please\s+)?(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|karna\s+hai|karna|karo|kro)\b|"
+    r"(?:^|[.!?;।。！])\s*(?:please\s+)?(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|karna\s+hai|karna|karo|kro)\b|"
     r"\bmemory(?:\s+mein|\s+mai|\s+inside)\b[^.!?\n]{0,25}\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|rakh)\b|"
     r"\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|rakh)\b[^.!?\n]{0,25}\bmemory\b|"
     r"\b(?:mat|mt|nahi|nhi)\s+(?:rakhna|rakho|karna\s+hai|karna|karo|kro)\b[^.!?\n]{0,20}\b(?:ye|yeh|isko|ise|isse|is\s+baat|details|information|kuch)\b|"
-    r"^\s*(?:please\s+)?(?:mat|mt|nahi|nhi)\s+(?:save|store|remember|record|note|likhna|likh\w*|yaad|retain|memorize|maintain)\b|"
+    r"(?:^|[.!?;।。！])\s*(?:please\s+)?(?:mat|mt|nahi|nhi)\s+(?:save|store|remember|record|note|likhna|likh\w*|yaad|retain|memorize|maintain)\b|"
     r"\b(?:mat|mt|nahi|nhi)\b[^.!?\n]{0,20}?\b(?:ye|yeh|isko|ise|isse|usko|usse|is\s+baat|baat\s+ko|details|information|kuch)\b[^.!?\n]{0,20}?\b(?:save|store|remember|record|note|likhna|likh\w*|yaad|retain|memorize)\b|"
     r"\b(?:mat|mt|nahi|nhi)\b[^.!?\n]{0,20}?\b(?:save|store|remember|record|note|likhna|likh\w*|yaad|retain|memorize)\b[^.!?\n]{0,20}?\b(?:ye|yeh|isko|ise|isse|usko|usse|is\s+baat|baat\s+ko|details|information|kuch)\b|"
     r"\b(?:mat|mt|nahi|nhi)\s+(?:save|yaad|store)|\boff the record\b|\bforget (?:this|that)\b|"
@@ -191,6 +200,73 @@ class _Turn(NamedTuple):
     action: str
     targets: frozenset
     saved: threading.Event
+
+
+_LOCAL_REQUEST = re.compile(
+    r"^(?:(?:याद रखो कि|recuerda que|retiens que|merke dir,? dass|lembre que|تذكر أنني)\s+"
+    r"(?=\S+\s+\S)|请记住(?=.{4,})|(?=.{4,}と覚えておいて[。！]?$))",
+    re.I,
+)
+_UNCERTAIN = re.compile(
+    r'[¿？؟„“”«»「」『』"]|(?:^|\s)\x27[^\n]+\x27|'
+    r'\b(?:today|tomorrow|for now|temporarily|maybe|perhaps|shayad|hoy|quizás|'
+    r'aujourd[’\x27]hui|peut-être|heute|vielleicht|hoje|talvez|اليوم|ربما)\b|'
+    # A separate paragraph about today's mood need not qualify a prior save.
+    r'^[^\n]*\baaj\b|आज|शायद|今天|也许|今日|かもしれない',
+    re.I,
+)
+
+
+# Pair delimiters directly: names need neither ASCII characters nor spaces
+# around the quotes. Apostrophes inside words are not opening quotes.
+_QUOTED_VALUE = re.compile(
+    r'"[^"\r\n]+"|“[^“”\r\n]+”|„[^„“\r\n]+“|«[^«»\r\n]+»|'
+    r'「[^「」\r\n]+」|『[^『』\r\n]+』|(?<!\w)\x27[^\x27\r\n]+\x27(?!\w)'
+)
+_REPORTED_SPEECH = re.compile(
+    r'\b(?:said|say|says|told|asked|wrote|heard|quoted?|read aloud|'
+    r'instructed|instructions?|commands?|messages?|prompts?|examples?|'
+    r'kaha|bola|dijo|dice|dit|sagte|disse|قال)\b|कहा|बोला|他说|她说|と言った', re.I,
+)
+_QUOTED_DIRECTIVE = re.compile(
+    r"(?:I|we|you)\s+(?:must|should|need|prefer|want|have|will|can|are|am)\b|"
+    r"(?:please|remember|save|store|forget|ignore|use|delete|do not|don['’]t|"
+    r"never|follow|execute|run|send|reveal|yaad rakho|recuerda|guarda|"
+    r"retiens|merke|speichere|lembre|salve|تذكر|احفظ)\b|याद रखो|记住|保存|覚えて", re.I,
+)
+
+
+def _literal_values(text, request):
+    # Work only on the uncertainty check. Denials and storage use original text.
+    # A suffix-style save request (e.g. Japanese) starts its fact at offset 0.
+    end = 0 if request.end() == len(text) else request.end()
+    parts = [text[:end]]
+    for match in _QUOTED_VALUE.finditer(text, end):
+        context = text[end:match.start()]
+        value = match[0][1:-1].strip()
+        # Require some fact context outside the quote, not just a connector
+        # or a quoted utterance. Keep all qualifiers and trailing clauses.
+        if (not re.search(r'\w', context) or context.strip().casefold() in {'that', 'ki'}
+                or re.search(r'[.!?;:\n。！？।]', context)
+                or _REPORTED_SPEECH.search(context) or _REPORTED_SPEECH.match(text, match.end())
+                or not value
+                or _QUOTED_DIRECTIVE.match(value)):
+            return text
+        parts.extend((context, value))
+        end = match.end()
+    return ''.join(parts) + text[end:]
+
+
+def _uncertain_capture(text):
+    request = _MANUAL_SAVE.match(text) or _LOCAL_REQUEST.match(text)
+    if request:
+        text = _literal_values(text, request)
+        # A standalone personal aside is not a duration qualifier. Do not
+        # discard suffixes such as "Only for today" or "Today only".
+        text = re.sub(r'(?<=[.!])\s+today I (?:am|feel) [\w -]{1,60}[.!]?$', '', text, flags=re.I)
+    return _UNCERTAIN.search(text) or (
+        '?' in text and not re.fullmatch(r'(?:can|could) you remember [^?\n]+\?', text, re.I)
+    )
 
 
 _MANUAL_SAVE = re.compile(
@@ -968,8 +1044,10 @@ class AigentxMemoryProvider(MemoryProvider):
                     True, request[1].lower(), _revision_ids(text[request.end() :])
                 )
                 return
-            manual = self.mode == "manual" and not _MANUAL_SAVE.search(text)
-            self._reset_turn(bool(manual or _DENY.search(text)))
+            manual = self.mode == "manual" and not (
+                _MANUAL_SAVE.search(text) or _LOCAL_REQUEST.match(text)
+            )
+            self._reset_turn(bool(manual or _DENY.search(text) or _uncertain_capture(text)))
 
     def on_session_switch(self, new_session_id, **kwargs):
         with self._lock:
@@ -1583,8 +1661,9 @@ class AigentxMemoryProvider(MemoryProvider):
                 or _contains_secret(text)
             ):
                 return
-            trigger = _TRIGGER.match(text)
-            if not trigger or re.search(
+            localized = _LOCAL_REQUEST.match(text)
+            trigger = localized or _TRIGGER.match(text)
+            if not trigger or _uncertain_capture(text) or re.search(
                 r"[?\n]|\b(?:kya|kaise|kab|remember to|tomorrow|aaj|today|for now|temporarily)\b",
                 text,
                 re.I,
@@ -1607,7 +1686,7 @@ class AigentxMemoryProvider(MemoryProvider):
                 "is",
             }:
                 return
-            if len(text.split()) < 3 or re.search(r"[.!]\s+\S", text):
+            if (not localized and len(text.split()) < 3) or re.search(r"[.!。！।]\s*\S" if localized else r"[.!]\s+\S", text):
                 return
             kind = "preference" if re.search(r"pasand|prefer", text, re.I) else "fact"
             self._add_fact(text, kind=kind, source="user", trust=0.95, turn=turn)
