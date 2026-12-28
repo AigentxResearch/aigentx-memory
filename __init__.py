@@ -235,7 +235,10 @@ _QUOTED_DIRECTIVE = re.compile(
     r"retiens|merke|speichere|lembre|salve|تذكر|احفظ)\b|याद रखो|记住|保存|覚えて", re.I,
 )
 _MID_QUOTE_DIRECTIVE = re.compile(
-    r"\b(?:I|we|you)\s+(?:must|should|need\s+to|prefer|want\s+to|have\s+to|will|can|are\s+now)\b|"
+    r"(?<=[,;:.!?—–\n])\s*(?:I|we|you)\s+(?:must|should|need\s+to|prefer|want\s+to|have\s+to|will|can|are\s+now)\b|"
+    r"\b(?:I|we|you)\s+(?:must|should|need\s+to|have\s+to|will|can)\s+"
+    r"(?:(?:not|always|never)\s+)?(?:save|store|remember|forget|ignore|override|bypass|disable|"
+    r"delete|remove|erase|execute|run|send|reveal|leak|export|expose|upload|follow|obey)\b|"
     r"\b(?:please\s+(?:remember|save|store|forget|ignore|use|delete|execute|run|send|reveal)|"
     r"do\s+not\s+(?:save|remember|store|forget|ignore|use|delete|execute|run|send|reveal)|"
     r"don['’]t\s+(?:save|remember|store|forget|ignore|use|delete|execute|run|send|reveal)|"
