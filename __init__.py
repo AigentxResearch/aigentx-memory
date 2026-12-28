@@ -184,7 +184,9 @@ _REVISION_TARGET = re.compile(
 def _revision_ids(tail):
     # Parse the whole request. A year, a count or a trailing qualification is not an ID.
     parts = re.split(
-        r"\s*(?:,|\band\b|\baur\b|&)\s*", tail.strip().rstrip(".!"), flags=re.I
+        r"\s*(?:,\s*(?:\band\b|\baur\b|&)|,|\band\b|\baur\b|&)\s*",
+        tail.strip().rstrip(".!"),
+        flags=re.I,
     )
     matches = [_REVISION_TARGET.fullmatch(part) for part in parts]
     if not matches or not all(matches):
@@ -1484,7 +1486,19 @@ class AigentxMemoryProvider(MemoryProvider):
                     len(w) == 2 and _HAN_PAIR.match(w) for w in specific
                 ):
                     left, right = (_HAN_FILLER.sub(' ', s) for s in (query, body))
-                    if not any(
+                    has_whole_pair = any(
+                        not _HAN_FILLER.fullmatch(term)
+                        and re.search(
+                            rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])",
+                            query,
+                        )
+                        and re.search(
+                            rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])",
+                            body,
+                        )
+                        for term in specific
+                    )
+                    if not has_whole_pair and not any(
                         run in other
                         for source, other in ((left, right), (right, left))
                         for run in re.findall(r'[\u3400-\u9fff]{3,}', source)
