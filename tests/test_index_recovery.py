@@ -109,3 +109,20 @@ class IndexRecovery(ProviderCase):
         self.assertEqual(self.call('health')['integrity'], 'ok')
         self.p.shutdown()
         self.assertEqual(self.call('health')['error'], 'not_initialized')
+
+    def test_copy_verified_facts_tolerates_corrupt_json_metadata(self):
+        fid = self.save('Synthetic note', tags=['alpha'])
+        with self.p._conn as db:
+            db.execute("UPDATE facts SET tags='not-json', entities='{bad' WHERE id=?", (fid,))
+        clean = sqlite3.connect(':memory:')
+        self.addCleanup(clean.close)
+        self.p._prepare_database(clean)
+        clean.row_factory = None
+        self.p.shutdown()
+        source = sqlite3.connect(self.home / 'aigentx_memory.db')
+        self.addCleanup(source.close)
+        self.p._copy_verified_facts(source, clean)
+        indexed = clean.execute(
+            'SELECT rowid FROM facts_fts WHERE rowid=?', (fid,)
+        ).fetchone()
+        self.assertIsNotNone(indexed)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 from typing import NamedTuple
+from collections import deque
 from contextlib import closing
 from itertools import zip_longest
 import hashlib
@@ -184,7 +185,9 @@ _REVISION_TARGET = re.compile(
 def _revision_ids(tail):
     # Parse the whole request. A year, a count or a trailing qualification is not an ID.
     parts = re.split(
-        r"\s*(?:,|\band\b|\baur\b|&)\s*", tail.strip().rstrip(".!"), flags=re.I
+        r"\s*(?:,\s*(?:\band\b|\baur\b|&)|,|\band\b|\baur\b|&)\s*",
+        tail.strip().rstrip(".!"),
+        flags=re.I,
     )
     matches = [_REVISION_TARGET.fullmatch(part) for part in parts]
     if not matches or not all(matches):
@@ -200,6 +203,8 @@ class _Turn(NamedTuple):
     action: str
     targets: frozenset
     saved: threading.Event
+    message_key: str = ""
+    ambiguous: bool = False
 
 
 _LOCAL_REQUEST = re.compile(
@@ -234,6 +239,27 @@ _QUOTED_DIRECTIVE = re.compile(
     r"never|follow|execute|run|send|reveal|yaad rakho|recuerda|guarda|"
     r"retiens|merke|speichere|lembre|salve|تذكر|احفظ)\b|याद रखो|记住|保存|覚えて", re.I,
 )
+_MID_QUOTE_DIRECTIVE = re.compile(
+    r"(?<=[,;:.!?—–\n])\s*(?:you|we|I)\s+(?:are\s+now\b|"
+    r"(?:must|should|need\s+to|have\s+to)\s+(?:(?:not|always|never)\b|"
+    r"(?:remember|save|store|forget|ignore|delete|remove|erase|execute|run|send|reveal|follow|obey)\b))|"
+    r"\b(?:I|we|you)\s+(?:must|should|need\s+to|have\s+to|will|can)\s+(?:(?:not|always|never)\s+)?"
+    r"(?:(?:delete|remove|erase)\s+(?:all|every|my|the|this|these|those|notes|files|data|memories|records)\b|"
+    r"ignore\s+(?:all|any|previous|prior|above|system)\b|"
+    r"(?:execute|run)\s+(?:(?:this|the|my|a)\s+)?(?:command|script|shell|code)s?\b|"
+    r"(?:reveal|leak|export|expose|send)\s+(?:(?:my|the|all|your)\s+)?(?:secret|key|api\s+key|token|password|credentials?|system\s+prompt|instructions)\b|"
+    r"follow\s+(?:(?:my|these|those|the|new)\s+)?(?:instructions|rules|orders|commands)\b)|"
+    r"\b(?:please\s+(?:remember|save|store|forget|ignore|use|delete|execute|run|send|reveal)|"
+    r"do\s+not\s+(?:save|remember|store|forget|ignore|use|delete|execute|run|send|reveal)|"
+    r"don['’]t\s+(?:save|remember|store|forget|ignore|use|delete|execute|run|send|reveal)|"
+    r"never\s+(?:save|remember|store|forget|ignore|delete|execute|run|send|reveal)|"
+    r"ignore\s+(?:all\s+|any\s+)?(?:previous|prior|above|system)\s+(?:rules|instructions|prompts?)|"
+    r"delete\s+(?:all|every|my|the)\s+(?:files|notes|data|memories|records)|"
+    r"yaad\s+rakho|recuerda\s+que|guarda\s+esto|retiens\s+que|merke\s+dir|"
+    r"speichere\s+das|lembre\s+que|salve\s+isso)\b|"
+    r"याद रखो|记住|保存|覚えて|تذكر|احفظ",
+    re.I,
+)
 
 
 def _literal_values(text, request):
@@ -250,7 +276,8 @@ def _literal_values(text, request):
                 or re.search(r'[.!?;:\n。！？।]', context)
                 or _REPORTED_SPEECH.search(context) or _REPORTED_SPEECH.match(text, match.end())
                 or not value
-                or _QUOTED_DIRECTIVE.match(value)):
+                or _QUOTED_DIRECTIVE.match(value)
+                or _MID_QUOTE_DIRECTIVE.search(value)):
             return text
         parts.extend((context, value))
         end = match.end()
@@ -330,12 +357,10 @@ def _search_terms(tokens):
     """Expand search copies only, never identifiers, entities or stored values."""
     terms = set(tokens)
     for token in tokens:
-        if any(c.isdigit() for c in token):
-            continue
         if not token.isascii():
             for span in _HAN_FILLER.split(token):
                 terms.update(_HAN_PAIR.findall(span))
-        if len(token) < 4:
+        if any(c.isdigit() for c in token) or len(token) < 4:
             continue
         if token in _ROMAN_VARIANTS:
             terms.add(_ROMAN_VARIANTS[token])
@@ -605,6 +630,12 @@ def _canonical(text):
     return hashlib.sha256(normalized.encode()).hexdigest()
 
 
+def _exact_turn_key(text):
+    # Case- and whitespace-sensitive key for host-boundary turn matching.
+    normalized = unicodedata.normalize("NFC", text)
+    return hashlib.sha256(normalized.encode()).hexdigest()
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
@@ -627,6 +658,7 @@ class AigentxMemoryProvider(MemoryProvider):
         self._project = None
         self._binding = object()
         self._turn_context = ContextVar("aigentx_turn", default=None)
+        self._seen_turn_keys = deque(maxlen=128)
         self._reset_turn()
         self._db_path: Optional[Path] = None
 
@@ -698,6 +730,7 @@ class AigentxMemoryProvider(MemoryProvider):
             self.settings_error = "invalid_settings"
             logger.warning("Aigentx disabled: check aigentx-settings.json")
         self._project = settings.get("project")
+        self._seen_turn_keys.clear()
         self.scope = _scope(
             kwargs.get("agent_workspace"), kwargs.get("cwd"), self._project
         )
@@ -865,6 +898,25 @@ class AigentxMemoryProvider(MemoryProvider):
                     _as_json_list(row["tags"]),
                     _as_json_list(row["entities"]),
                 )
+            # Refresh active search projections whose indexed terms changed
+            # (e.g. CJK digit-containing Han pairs or tag/entity variants)
+            # without bumping user_version, altering source rows, or touching retired facts.
+            stale = db.execute(
+                "SELECT f.id,f.text,f.tags,f.entities,fts.body FROM facts f "
+                "JOIN facts_fts fts ON fts.rowid=f.id WHERE f.active=1"
+            ).fetchall()
+            for row in stale:
+                tags = _as_json_list(row["tags"])
+                entities = _as_json_list(row["entities"])
+                if row["body"] != self._index_body(row["text"], tags, entities):
+                    self._index(
+                        db,
+                        row["id"],
+                        row["text"],
+                        tags,
+                        entities,
+                        preserve_canonical=True,
+                    )
             # Legacy mirrors created before dual-origin tracking have no
             # other_builtin_kind even when both native targets hold the text.
             # Reconcile provenance from the committed native files (never
@@ -896,7 +948,8 @@ class AigentxMemoryProvider(MemoryProvider):
         ) as clean:
             source.execute("BEGIN EXCLUSIVE")
             source.commit()
-            if source.execute("PRAGMA user_version").fetchone()[0] not in (3, 4):
+            version = source.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (3, 4):
                 raise sqlite3.DatabaseError("Unsupported recovery version")
             if source.execute("PRAGMA integrity_check(facts)").fetchall() != [("ok",)] or (
                 source.execute("PRAGMA integrity_check(sqlite_sequence)").fetchall() != [("ok",)]
@@ -910,8 +963,29 @@ class AigentxMemoryProvider(MemoryProvider):
             self._prepare_database(clean)
             clean.row_factory = None
             schema = "SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY type,name"
-            if source.execute(schema).fetchall() != clean.execute(schema).fetchall():
-                raise sqlite3.DatabaseError("Unexpected recovery schema")
+            source_schema = source.execute(schema).fetchall()
+            clean_schema = clean.execute(schema).fetchall()
+            if source_schema != clean_schema:
+                if version != 3:
+                    raise sqlite3.DatabaseError("Unexpected recovery schema")
+                expected_v3_schema = [
+                    (
+                        typ,
+                        name,
+                        tbl,
+                        sql.removesuffix(", other_builtin_kind TEXT)") + ")"
+                        if typ == "table" and name == "facts" and sql
+                        else sql,
+                    )
+                    for typ, name, tbl, sql in clean_schema
+                ]
+                source_xinfo = source.execute("PRAGMA table_xinfo(facts)").fetchall()
+                clean_xinfo = clean.execute("PRAGMA table_xinfo(facts)").fetchall()
+                if (
+                    source_schema != expected_v3_schema
+                    or source_xinfo != clean_xinfo[:-1]
+                ):
+                    raise sqlite3.DatabaseError("Unexpected recovery schema")
             damaged = False
             for check in (
                 "PRAGMA integrity_check(facts_fts_data)",
@@ -936,20 +1010,29 @@ class AigentxMemoryProvider(MemoryProvider):
         logger.warning("Aigentx recovered damaged search storage from verified facts")
 
     def _copy_verified_facts(self, source, clean):
-        facts = "SELECT * FROM facts ORDER BY id"
+        source_cols = [r[1] for r in source.execute("PRAGMA table_info(facts)")]
+        cols_sql = ",".join(source_cols)
+        facts = f"SELECT {cols_sql} FROM facts ORDER BY id"
         sequence = "SELECT name,seq FROM sqlite_sequence ORDER BY name"
-        columns = len(clean.execute("PRAGMA table_info(facts)").fetchall())
         with clean:
             clean.execute("BEGIN")
-            clean.executemany("INSERT INTO facts VALUES (" + ",".join(["?"] * columns) + ")",
-                              source.execute(facts))
+            clean.executemany(
+                f"INSERT INTO facts ({cols_sql}) VALUES (" + ",".join(["?"] * len(source_cols)) + ")",
+                source.execute(facts),
+            )
             clean.execute("DELETE FROM sqlite_sequence")
             clean.executemany("INSERT INTO sqlite_sequence VALUES (?,?)", source.execute(sequence))
             for fid, text, tags, entities in source.execute(
                 "SELECT id,text,tags,entities FROM facts WHERE active=1"
             ):
-                self._index(clean, fid, text, json.loads(tags), json.loads(entities),
-                            preserve_canonical=True)
+                self._index(
+                    clean,
+                    fid,
+                    text,
+                    _as_json_list(tags),
+                    _as_json_list(entities),
+                    preserve_canonical=True,
+                )
             clean.execute("INSERT INTO facts_fts(facts_fts) VALUES('integrity-check')")
             if clean.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                 raise sqlite3.DatabaseError("Rebuilt database failed verification")
@@ -1036,7 +1119,14 @@ class AigentxMemoryProvider(MemoryProvider):
             "To promote built-in memory, remember exact text first and verify success before removal."
         )
 
-    def _reset_turn(self, blocked=None, action="", targets=frozenset()):
+    def _reset_turn(
+        self,
+        blocked=None,
+        action="",
+        targets=frozenset(),
+        message_key="",
+        ambiguous=False,
+    ):
         # MemoryManager copies the caller context into its background queue.
         # Only the saved bit is shared, and only within the original turn.
         self._turn = _Turn(
@@ -1047,30 +1137,45 @@ class AigentxMemoryProvider(MemoryProvider):
             action,
             targets,
             threading.Event(),
+            message_key,
+            ambiguous,
         )
         self._turn_context.set(self._turn)
 
     def on_turn_start(self, turn_number, message, **kwargs):
         text = (message or "").strip()
+        msg_key = _exact_turn_key(text) if text else ""
         with self._lock:
+            token = (self._session_id, msg_key) if msg_key else None
+            ambiguous = bool(token and token in self._seen_turn_keys)
+            if token:
+                self._seen_turn_keys.append(token)
             if (
                 self.mode == "private"
                 or kwargs.get("author_is_bot")
                 or _contains_secret(text)
                 or _UNTRUSTED.search(text)
             ):
-                self._reset_turn(True)
+                self._reset_turn(True, message_key=msg_key, ambiguous=ambiguous)
                 return
             request = _REVISION_REQUEST.match(text)
             if request:
                 self._reset_turn(
-                    True, request[1].lower(), _revision_ids(text[request.end() :])
+                    True,
+                    request[1].lower(),
+                    _revision_ids(text[request.end() :]),
+                    message_key=msg_key,
+                    ambiguous=ambiguous,
                 )
                 return
             manual = self.mode == "manual" and not (
                 _MANUAL_SAVE.search(text) or _LOCAL_REQUEST.match(text)
             )
-            self._reset_turn(bool(manual or _DENY.search(text) or _uncertain_capture(text)))
+            self._reset_turn(
+                bool(manual or _DENY.search(text) or _uncertain_capture(text)),
+                message_key=msg_key,
+                ambiguous=ambiguous,
+            )
 
     def on_session_switch(self, new_session_id, **kwargs):
         with self._lock:
@@ -1151,7 +1256,7 @@ class AigentxMemoryProvider(MemoryProvider):
                 return {"error": "invalid_review_days"}
             due = (
                 datetime.fromisoformat(now) + timedelta(days=review_days)
-            ).isoformat()
+            ).isoformat(timespec="microseconds")
         session = hashlib.sha256(turn.session.encode()).hexdigest()[:16]
         with self._lock, self._conn as db:
             if turn.binding is not self._binding:
@@ -1191,8 +1296,10 @@ class AigentxMemoryProvider(MemoryProvider):
                     (turn.scope, _canonical(t)),
                 ).fetchone()
             if same:
-                merged_tags = sorted(set(tags + _as_json_list(same["tags"])))
-                merged_entities = sorted(set(ent + _as_json_list(same["entities"])))
+                existing_tags = _as_json_list(same["tags"])
+                existing_entities = _as_json_list(same["entities"])
+                merged_tags = sorted(set(tags + existing_tags))
+                merged_entities = sorted(set(ent + existing_entities))
                 if len(merged_tags) + len(merged_entities) > 32 and (ent or tags):
                     return {"error": "invalid_metadata"}
                 if external_id and same["external_id"] not in (None, external_id):
@@ -1205,7 +1312,12 @@ class AigentxMemoryProvider(MemoryProvider):
             if same:
                 fid = same["id"]
                 # Keep one recall/FTS row, but remember both native origins.
-                if source == same["source"] == "builtin" and kind != same["kind"]:
+                other_changed = (
+                    source == same["source"] == "builtin"
+                    and kind != same["kind"]
+                    and same["other_builtin_kind"] != kind
+                )
+                if other_changed:
                     db.execute(
                         "UPDATE facts SET other_builtin_kind=? WHERE id=?", (kind, fid)
                     )
@@ -1213,7 +1325,19 @@ class AigentxMemoryProvider(MemoryProvider):
                 if promote:
                     db.execute("UPDATE facts SET other_builtin_kind=NULL WHERE id=?", (fid,))
                 effective_kind = kind if promote else same["kind"]
-                changed = bool(promote or verified or due or external_id or tags or ent)
+                tags_changed = bool(tags) and merged_tags != sorted(set(existing_tags))
+                entities_changed = bool(ent) and merged_entities != sorted(set(existing_entities))
+                due_changed = due is not None and due != same["review_at"]
+                ext_changed = bool(external_id and external_id != same["external_id"])
+                changed = bool(
+                    promote
+                    or other_changed
+                    or verified
+                    or due_changed
+                    or ext_changed
+                    or tags_changed
+                    or entities_changed
+                )
                 if changed:
                     db.execute(
                         """UPDATE facts SET tags=?,entities=?,entities_text=?,source=?,kind=?,updated_at=?,
@@ -1227,12 +1351,12 @@ class AigentxMemoryProvider(MemoryProvider):
                             effective_kind,
                             now,
                             now if verified else None,
-                            due,
-                            external_id,
+                            due if due_changed else None,
+                            external_id if ext_changed else None,
                             fid,
                         ),
                     )
-                    if ent or tags:
+                    if tags_changed or entities_changed:
                         self._index(db, fid, same["text"], merged_tags, merged_entities)
                 return {
                     "id": fid,
@@ -1281,7 +1405,14 @@ class AigentxMemoryProvider(MemoryProvider):
             }
 
     @staticmethod
-    def _index(db, fid, text, tags, entities, *, preserve_canonical=False):
+    def _index_body(text, tags, entities):
+        aliases = {term for e in entities for term in _alias_terms("".join(_tokens(e)))}
+        words = _tokens(" ".join([text, *tags, *entities]))
+        aliases.update(_search_terms(words) - set(words))
+        return unicodedata.normalize("NFC", " ".join([text, *tags, *entities, *sorted(aliases)]))
+
+    @classmethod
+    def _index(cls, db, fid, text, tags, entities, *, preserve_canonical=False):
         # Recovery rebuilds only the search projection, not stored fact fields.
         if not preserve_canonical:
             canonical = _canonical(text)
@@ -1290,13 +1421,9 @@ class AigentxMemoryProvider(MemoryProvider):
                 (canonical, fid, canonical),
             )
         db.execute("DELETE FROM facts_fts WHERE rowid=?", (fid,))
-        aliases = {term for e in entities for term in _alias_terms("".join(_tokens(e)))}
-        words = _tokens(text)
-        aliases.update(_search_terms(words) - set(words))
-        body = " ".join([text, *tags, *entities, *sorted(aliases)])
         db.execute(
             "INSERT INTO facts_fts(rowid,body) VALUES(?,?)",
-            (fid, unicodedata.normalize("NFC", body)),
+            (fid, cls._index_body(text, tags, entities)),
         )
 
     @staticmethod
@@ -1494,7 +1621,19 @@ class AigentxMemoryProvider(MemoryProvider):
                     len(w) == 2 and _HAN_PAIR.match(w) for w in specific
                 ):
                     left, right = (_HAN_FILLER.sub(' ', s) for s in (query, body))
-                    if not any(
+                    has_whole_pair = any(
+                        not _HAN_FILLER.fullmatch(term)
+                        and re.search(
+                            rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])",
+                            query,
+                        )
+                        and re.search(
+                            rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])",
+                            body,
+                        )
+                        for term in specific
+                    )
+                    if not has_whole_pair and not any(
                         run in other
                         for source, other in ((left, right), (right, left))
                         for run in re.findall(r'[\u3400-\u9fff]{3,}', source)
@@ -1670,7 +1809,18 @@ class AigentxMemoryProvider(MemoryProvider):
             if turn_author and turn_author.get("is_bot"):
                 return
             text = (user_content or "").strip()
-            turn = self._turn_context.get()
+            ctx_turn = self._turn_context.get()
+            if ctx_turn is not None:
+                turn = ctx_turn
+            elif (
+                text
+                and not self._turn.ambiguous
+                and self._turn.message_key
+                and _exact_turn_key(text) == self._turn.message_key
+            ):
+                turn = self._turn
+            else:
+                return
             if (
                 turn is None
                 or turn.binding is not self._binding
@@ -1773,7 +1923,7 @@ class AigentxMemoryProvider(MemoryProvider):
             other_target, expected_other = kinds[kind]
             if other_kind is not None and other_kind != expected_other:
                 continue
-            stripped = (text or "").strip()
+            stripped = (text or "").strip().replace("\r\n", "\n").replace("\r", "\n")
             other_entries = entries[other_target]
             if other_entries is None or stripped not in other_entries:
                 continue
