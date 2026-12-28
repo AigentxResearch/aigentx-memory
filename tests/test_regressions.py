@@ -546,3 +546,17 @@ class Regression(ProviderCase):
         self.assertEqual(self.call("forget", id=g2).get("error"), "not_found")
         self.p.on_turn_start(2, f"Restore #{g1}")
         self.assertEqual(self.call("restore", id=g1).get("error"), "not_found")
+
+    def test_risk_url_credential_regex_is_linear(self):
+        import time
+
+        self.assertTrue(ax._RISK.search("https://user:pass@example.com/path"))
+        self.assertTrue(ax._RISK.search("https://user:p:a:s:s@example.com/path"))
+        self.assertTrue(ax._RISK.search("https://user:p@ss@example.com/path"))
+        self.assertIsNone(ax._RISK.search("https://example.com:8443/path"))
+        sample = "a://b:" + "x:" * 10000 + "end"
+        start = time.perf_counter()
+        match = ax._RISK.search(sample)
+        elapsed = time.perf_counter() - start
+        self.assertIsNone(match)
+        self.assertLess(elapsed, 0.2, f"_RISK backtracking took {elapsed:.3f}s")

@@ -284,7 +284,7 @@ _RISK = re.compile(
     r"\b(?:passphrase|token|otp|pin|auth[_ -]?key|pwd|private[_ -]?key|recovery[_ -]?code)\s*[:=]\s*\S+|"
     r"\b(?:password|passwd|api[_ -]?key|secret|token|pin|otp)\s+(?:is|hai)\s+\S+|"
     r"\b\d{7,11}:[\w-]{25,}|\b(?:\d[ -]?){13,19}\b|\b[\w.+-]+@[\w.-]+\.\w+|"
-    r"\w+://[^/\s]+:[^/\s]+@|\b(?:ssn|aadhaar|passport number|credit card number)\b",
+    r"\w+://[^/\s:]+:[^/\s@]+@|\b(?:ssn|aadhaar|passport number|credit card number)\b",
     re.I,
 )
 
