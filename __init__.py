@@ -1647,7 +1647,8 @@ class AigentxMemoryProvider(MemoryProvider):
             if turn_author and turn_author.get("is_bot"):
                 return
             text = (user_content or "").strip()
-            turn = self._turn_context.get()
+            ctx_turn = self._turn_context.get()
+            turn = self._turn if ctx_turn is None else ctx_turn
             if (
                 turn is None
                 or turn.binding is not self._binding
