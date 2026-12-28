@@ -284,9 +284,20 @@ _RISK = re.compile(
     r"\b(?:passphrase|token|otp|pin|auth[_ -]?key|pwd|private[_ -]?key|recovery[_ -]?code)\s*[:=]\s*\S+|"
     r"\b(?:password|passwd|api[_ -]?key|secret|token|pin|otp)\s+(?:is|hai)\s+\S+|"
     r"\b\d{7,11}:[\w-]{25,}|\b(?:\d[ -]?){13,19}\b|\b[\w.+-]+@[\w.-]+\.\w+|"
-    r"\w+://[^/\s]+:[^/\s]+@|\b(?:ssn|aadhaar|passport number|credit card number)\b",
+    r"\b(?:ssn|aadhaar|passport number|credit card number)\b",
     re.I,
 )
+_URL_AUTHORITY = re.compile(r"\w+://([^/\s]+)")
+
+
+def _has_url_credential(text: str) -> bool:
+    """Linear-time equivalent of ``\\w+://[^/\\s]+:[^/\\s]+@`` (no backtracking)."""
+    for match in _URL_AUTHORITY.finditer(text):
+        authority = match.group(1)
+        at = authority.rfind("@")
+        if at >= 2 and ":" in authority[1 : at - 1]:
+            return True
+    return False
 
 
 def _tokens(text: str) -> List[str]:
@@ -549,6 +560,7 @@ def _contains_secret(text: str) -> bool:
         _SENSITIVE_FIELD.search(normalized)
         or _SECRET_RE.search(normalized)
         or _RISK.search(normalized)
+        or _has_url_credential(normalized)
     )
 
 

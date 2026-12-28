@@ -546,3 +546,33 @@ class Regression(ProviderCase):
         self.assertEqual(self.call("forget", id=g2).get("error"), "not_found")
         self.p.on_turn_start(2, f"Restore #{g1}")
         self.assertEqual(self.call("restore", id=g1).get("error"), "not_found")
+
+    def test_url_credential_risk_check_linear_with_full_parity(self):
+        import time
+
+        flagged = (
+            "https://user:pass@example.com/path",
+            "https://user:p:a:s:s@example.com/path",
+            "https://user:p@ss@example.com/path",
+            "https://:a:b@example.com/path",
+            "https://a:b:@example.com/path",
+            "https://user@name:pass@example.com/path",
+        )
+        for url in flagged:
+            with self.subTest(url=url):
+                self.assertTrue(ax._contains_secret(url))
+                self.assertEqual(self.call("remember", text=url).get("error"), "secret_refused")
+        for benign in (
+            "https://example.com:8443/path",
+            "https://:pass@example.com/path",
+            "https://user:@example.com/path",
+            "https://user@example.com/path",
+        ):
+            with self.subTest(benign=benign):
+                self.assertFalse(ax._has_url_credential(benign))
+        self.assertFalse(ax._contains_secret("https://example.com:8443/path"))
+        sample = "a://b:" + "x:" * 10000 + "end"
+        start = time.perf_counter()
+        self.assertFalse(ax._contains_secret(sample))
+        elapsed = time.perf_counter() - start
+        self.assertLess(elapsed, 0.2, f"URL risk check took {elapsed:.3f}s")
