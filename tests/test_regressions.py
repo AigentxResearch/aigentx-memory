@@ -584,6 +584,57 @@ class Regression(ProviderCase):
             elapsed = time.perf_counter() - start
             self.assertLess(elapsed, 0.2, f"URL risk check took {elapsed:.3f}s")
 
+    def test_contains_secret_covers_new_and_camelcase_token_fields(self):
+        samples = (
+            "bot_token=SyntheticTok_1234567890",
+            "session_token=SyntheticSess_1234567890",
+            "slack_bot_token=SyntheticSlack_1234567890",
+            "aws_secret_access_key=SyntheticAws_1234567890",
+            "AWS_SECRET_ACCESS_KEY: SyntheticAws_1234567890",
+            "db_pass=SyntheticPass_123456",
+            "accessToken=SyntheticCamel_123456",
+            "refreshToken=SyntheticCamel_123456",
+            "authToken=SyntheticCamel_123456",
+            "botToken=SyntheticCamel_123456",
+            "sessionToken=SyntheticCamel_123456",
+            "bearerToken=SyntheticCamel_123456",
+            "access token=SyntheticSpace_123456",
+            "xoxc-1234567890abcdef",
+            "xoxe-1234567890abcdef",
+            "SG.a1b2c3d4e5f6g7h8i9j0",
+            "ya29.a1b2c3d4e5f6g7h8i9j0",
+            "sk_test_a1b2c3d4e5f6g7h8i9j0",
+            "rk_test_a1b2c3d4e5f6g7h8i9j0",
+            "ghu_A1B2C3D4E5F6G7H8I9J0",
+            "ghr_A1B2C3D4E5F6G7H8I9J0",
+            "gho_A1B2C3D4E5F6G7H8I9J0",
+            "ghs_A1B2C3D4E5F6G7H8I9J0",
+        )
+        for value in samples:
+            with self.subTest(prefix=value[:14]):
+                self.assertTrue(ax._contains_secret(value))
+                self.assertEqual(self.call("remember", text=value).get("error"), "secret_refused")
+        for benign in (
+            "max_tokens=100",
+            "db pass rate is 99%",
+            "sg.example.com is our staging host",
+        ):
+            with self.subTest(benign=benign):
+                self.assertFalse(ax._contains_secret(benign))
+        import time
+        for count in (250, 500, 1000, 2000):
+            sample = "seg-" * count + "plain"
+            start = time.perf_counter()
+            self.assertIsNone(ax._SENSITIVE_FIELD.search(sample))
+            self.assertFalse(ax._has_prefixed_token_field(sample))
+            elapsed = time.perf_counter() - start
+            self.assertLess(elapsed, 0.05, f"field scan took {elapsed:.4f}s for {count} segments")
+        self.assertTrue(ax._contains_secret("x--foo-token=SyntheticDash_123456"))
+        self.assertTrue(ax._contains_secret("_a-a_token=SyntheticMix_123456"))
+        self.assertTrue(ax._contains_secret("éa-1_token=SyntheticMix_123456"))
+        self.assertTrue(ax._contains_secret("my-multi-part-token: SyntheticDash_123456"))
+        self.assertFalse(ax._contains_secret("my-multi-part-token without assignment"))
+
     def test_dual_builtin_origin_reports_metadata_updated(self):
         first = self.p._add_fact("Shared native entry", kind="memory_note", source="builtin")
         before = self.p._conn.execute(

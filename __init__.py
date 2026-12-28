@@ -35,7 +35,7 @@ _SECRET_RE = re.compile(
     r"(?:password|passwd)\s+(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{8,}|secret\s*[:=]\s*\S+|"
     r"sk-[A-Za-z0-9_\-]{8,}|BEGIN [A-Z ]*PRIVATE KEY|ssh-rsa AAAA|"
     r"AIza[0-9A-Za-z_\-]{10,}|AKIA[0-9A-Z]{16}|"
-    r"ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9\-]{10,}|"
+    r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprsce]-[A-Za-z0-9\-]{10,}|"
     r"Bearer\s+[A-Za-z0-9_\-\.=]{10,}|"
     r"eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,})",
     re.IGNORECASE,
@@ -533,11 +533,33 @@ def _as_json_list(raw: Any) -> List[str]:
 
 
 _SENSITIVE_FIELD = re.compile(
-    r"""(?ix)\b(?:api[_ -]?key|password|passwd|pwd|secret|client[_ -]?secret|"""
-    r"""(?:access[_ -]?|refresh[_ -]?|auth[_ -]?)?token|passphrase|pin|otp|private[_ -]?key)"""
+    r"""(?ix)\b(?:api[_ -]?key|aws[_ -]?secret[_ -]?access[_ -]?key|password|passwd|pwd|db[_ -]?pass|secret|client[_ -]?secret|"""
+    r"""(?:access[_ -]?|refresh[_ -]?|auth[_ -]?|bot[_ -]?|session[_ -]?|bearer[_ -]?|id[_ -]?|csrf[_ -]?)?token|"""
+    r"""passphrase|pin|otp|private[_ -]?key)"""
     r"""\b["']?\s*[:=]\s*\S|"""
-    r"""\b(?:AQ\.|[rs]k_live_|whsec_|hf_|gsk_|glpat-|npm_)[\w.\-]{10,}"""
+    r"""\b(?:AQ\.|[rs]k_(?:live|test)_|whsec_|hf_|gsk_|glpat-|npm_|(?-i:SG\.)|(?-i:ya29\.))[\w.\-]{10,}"""
 )
+_TOKEN_FIELD_SUFFIX = re.compile(r"""(?i)token\b["']?\s*[:=]\s*\S""")
+
+
+def _has_prefixed_token_field(text: str) -> bool:
+    """Linear-time equivalent of ``\\b(?:[a-z0-9]+[_-])+token\\b["']?\\s*[:=]\\s*\\S``."""
+    for match in _TOKEN_FIELD_SUFFIX.finditer(text):
+        pos = match.start()
+        if pos < 2 or text[pos - 1] not in "_-":
+            continue
+        i = pos - 1
+        while i >= 0 and text[i] in "_-":
+            sep_pos = i
+            j = sep_pos - 1
+            while j >= 0 and text[j].isalnum() and text[j].isascii():
+                j -= 1
+            if j == sep_pos - 1:
+                break
+            if j < 0 or not (text[j].isalnum() or text[j] == "_"):
+                return True
+            i = j
+    return False
 
 
 def _contains_secret(text: str) -> bool:
@@ -592,6 +614,7 @@ def _contains_secret(text: str) -> bool:
             normalized = normalized[:stamp.start(1)]
     return bool(
         _SENSITIVE_FIELD.search(normalized)
+        or _has_prefixed_token_field(normalized)
         or _SECRET_RE.search(normalized)
         or _RISK.search(normalized)
         or _has_url_credential(normalized)
