@@ -3,6 +3,24 @@
 All notable changes to Aigentx Memory are documented here.
 Version numbers follow the plugin version in `plugin.yaml`.
 
+## [0.2.5] - 2026-12-28
+
+### Multilingual memory
+
+- Recognize more explicit save and no-save requests across ten language variants. Names and titles in quotes can be part of a fact. A no-save instruction blocks automatic capture, tool writes and new mirrored entries for that turn.
+- Match adjacent Han characters and selected spelling variants in keyword search. This is not translation or cross-language semantic search.
+- Add a reproducible multilingual benchmark that measures capture and recall separately.
+
+### Storage and compatibility
+
+- Preserve SQLite locks across sessions and let SQLite manage shutdown. Avoid rewriting unchanged duplicate keys when refreshing search data.
+- Recover more kinds of damaged search indexes under exclusive access after checking the source facts. Report unsafe recovery conditions rather than replacing damaged source data.
+- Require Hermes Agent 1.1.0 or newer and clarify how the plugin reads built-in memory files.
+
+### Upgrading
+
+On first open, schema v4 rebuilds the search index from active facts. Back up your database before upgrading. Start a new session to load the updated plugin.
+
 ## [0.2.4] - 2026-12-27
 
 ### Fixed
