@@ -332,12 +332,10 @@ def _search_terms(tokens):
     """Expand search copies only, never identifiers, entities or stored values."""
     terms = set(tokens)
     for token in tokens:
-        if any(c.isdigit() for c in token):
-            continue
         if not token.isascii():
             for span in _HAN_FILLER.split(token):
                 terms.update(_HAN_PAIR.findall(span))
-        if len(token) < 4:
+        if any(c.isdigit() for c in token) or len(token) < 4:
             continue
         if token in _ROMAN_VARIANTS:
             terms.add(_ROMAN_VARIANTS[token])
@@ -844,6 +842,25 @@ class AigentxMemoryProvider(MemoryProvider):
                     _as_json_list(row["tags"]),
                     _as_json_list(row["entities"]),
                 )
+            # Refresh active search projections whose indexed terms changed
+            # (e.g. CJK digit-containing Han pairs or tag/entity variants)
+            # without bumping user_version, altering source rows, or touching retired facts.
+            stale = db.execute(
+                "SELECT f.id,f.text,f.tags,f.entities,fts.body FROM facts f "
+                "JOIN facts_fts fts ON fts.rowid=f.id WHERE f.active=1"
+            ).fetchall()
+            for row in stale:
+                tags = _as_json_list(row["tags"])
+                entities = _as_json_list(row["entities"])
+                if row["body"] != self._index_body(row["text"], tags, entities):
+                    self._index(
+                        db,
+                        row["id"],
+                        row["text"],
+                        tags,
+                        entities,
+                        preserve_canonical=True,
+                    )
             # Legacy mirrors created before dual-origin tracking have no
             # other_builtin_kind even when both native targets hold the text.
             # Reconcile provenance from the committed native files (never
@@ -1273,7 +1290,14 @@ class AigentxMemoryProvider(MemoryProvider):
             }
 
     @staticmethod
-    def _index(db, fid, text, tags, entities, *, preserve_canonical=False):
+    def _index_body(text, tags, entities):
+        aliases = {term for e in entities for term in _alias_terms("".join(_tokens(e)))}
+        words = _tokens(" ".join([text, *tags, *entities]))
+        aliases.update(_search_terms(words) - set(words))
+        return unicodedata.normalize("NFC", " ".join([text, *tags, *entities, *sorted(aliases)]))
+
+    @classmethod
+    def _index(cls, db, fid, text, tags, entities, *, preserve_canonical=False):
         # Recovery rebuilds only the search projection, not stored fact fields.
         if not preserve_canonical:
             canonical = _canonical(text)
@@ -1282,13 +1306,9 @@ class AigentxMemoryProvider(MemoryProvider):
                 (canonical, fid, canonical),
             )
         db.execute("DELETE FROM facts_fts WHERE rowid=?", (fid,))
-        aliases = {term for e in entities for term in _alias_terms("".join(_tokens(e)))}
-        words = _tokens(text)
-        aliases.update(_search_terms(words) - set(words))
-        body = " ".join([text, *tags, *entities, *sorted(aliases)])
         db.execute(
             "INSERT INTO facts_fts(rowid,body) VALUES(?,?)",
-            (fid, unicodedata.normalize("NFC", body)),
+            (fid, cls._index_body(text, tags, entities)),
         )
 
     @staticmethod
