@@ -185,7 +185,9 @@ _REVISION_TARGET = re.compile(
 def _revision_ids(tail):
     # Parse the whole request. A year, a count or a trailing qualification is not an ID.
     parts = re.split(
-        r"\s*(?:,|\band\b|\baur\b|&)\s*", tail.strip().rstrip(".!"), flags=re.I
+        r"\s*(?:,\s*(?:\band\b|\baur\b|&)|,|\band\b|\baur\b|&)\s*",
+        tail.strip().rstrip(".!"),
+        flags=re.I,
     )
     matches = [_REVISION_TARGET.fullmatch(part) for part in parts]
     if not matches or not all(matches):
@@ -333,12 +335,10 @@ def _search_terms(tokens):
     """Expand search copies only, never identifiers, entities or stored values."""
     terms = set(tokens)
     for token in tokens:
-        if any(c.isdigit() for c in token):
-            continue
         if not token.isascii():
             for span in _HAN_FILLER.split(token):
                 terms.update(_HAN_PAIR.findall(span))
-        if len(token) < 4:
+        if any(c.isdigit() for c in token) or len(token) < 4:
             continue
         if token in _ROMAN_VARIANTS:
             terms.add(_ROMAN_VARIANTS[token])
@@ -853,6 +853,25 @@ class AigentxMemoryProvider(MemoryProvider):
                     _as_json_list(row["tags"]),
                     _as_json_list(row["entities"]),
                 )
+            # Refresh active search projections whose indexed terms changed
+            # (e.g. CJK digit-containing Han pairs or tag/entity variants)
+            # without bumping user_version, altering source rows, or touching retired facts.
+            stale = db.execute(
+                "SELECT f.id,f.text,f.tags,f.entities,fts.body FROM facts f "
+                "JOIN facts_fts fts ON fts.rowid=f.id WHERE f.active=1"
+            ).fetchall()
+            for row in stale:
+                tags = _as_json_list(row["tags"])
+                entities = _as_json_list(row["entities"])
+                if row["body"] != self._index_body(row["text"], tags, entities):
+                    self._index(
+                        db,
+                        row["id"],
+                        row["text"],
+                        tags,
+                        entities,
+                        preserve_canonical=True,
+                    )
             # Legacy mirrors created before dual-origin tracking have no
             # other_builtin_kind even when both native targets hold the text.
             # Reconcile provenance from the committed native files (never
@@ -884,7 +903,8 @@ class AigentxMemoryProvider(MemoryProvider):
         ) as clean:
             source.execute("BEGIN EXCLUSIVE")
             source.commit()
-            if source.execute("PRAGMA user_version").fetchone()[0] not in (3, 4):
+            version = source.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (3, 4):
                 raise sqlite3.DatabaseError("Unsupported recovery version")
             if source.execute("PRAGMA integrity_check(facts)").fetchall() != [("ok",)] or (
                 source.execute("PRAGMA integrity_check(sqlite_sequence)").fetchall() != [("ok",)]
@@ -898,8 +918,29 @@ class AigentxMemoryProvider(MemoryProvider):
             self._prepare_database(clean)
             clean.row_factory = None
             schema = "SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY type,name"
-            if source.execute(schema).fetchall() != clean.execute(schema).fetchall():
-                raise sqlite3.DatabaseError("Unexpected recovery schema")
+            source_schema = source.execute(schema).fetchall()
+            clean_schema = clean.execute(schema).fetchall()
+            if source_schema != clean_schema:
+                if version != 3:
+                    raise sqlite3.DatabaseError("Unexpected recovery schema")
+                expected_v3_schema = [
+                    (
+                        typ,
+                        name,
+                        tbl,
+                        sql.removesuffix(", other_builtin_kind TEXT)") + ")"
+                        if typ == "table" and name == "facts" and sql
+                        else sql,
+                    )
+                    for typ, name, tbl, sql in clean_schema
+                ]
+                source_xinfo = source.execute("PRAGMA table_xinfo(facts)").fetchall()
+                clean_xinfo = clean.execute("PRAGMA table_xinfo(facts)").fetchall()
+                if (
+                    source_schema != expected_v3_schema
+                    or source_xinfo != clean_xinfo[:-1]
+                ):
+                    raise sqlite3.DatabaseError("Unexpected recovery schema")
             damaged = False
             for check in (
                 "PRAGMA integrity_check(facts_fts_data)",
@@ -924,13 +965,16 @@ class AigentxMemoryProvider(MemoryProvider):
         logger.warning("Aigentx recovered damaged search storage from verified facts")
 
     def _copy_verified_facts(self, source, clean):
-        facts = "SELECT * FROM facts ORDER BY id"
+        source_cols = [r[1] for r in source.execute("PRAGMA table_info(facts)")]
+        cols_sql = ",".join(source_cols)
+        facts = f"SELECT {cols_sql} FROM facts ORDER BY id"
         sequence = "SELECT name,seq FROM sqlite_sequence ORDER BY name"
-        columns = len(clean.execute("PRAGMA table_info(facts)").fetchall())
         with clean:
             clean.execute("BEGIN")
-            clean.executemany("INSERT INTO facts VALUES (" + ",".join(["?"] * columns) + ")",
-                              source.execute(facts))
+            clean.executemany(
+                f"INSERT INTO facts ({cols_sql}) VALUES (" + ",".join(["?"] * len(source_cols)) + ")",
+                source.execute(facts),
+            )
             clean.execute("DELETE FROM sqlite_sequence")
             clean.executemany("INSERT INTO sqlite_sequence VALUES (?,?)", source.execute(sequence))
             for fid, text, tags, entities in source.execute(
@@ -1201,8 +1245,10 @@ class AigentxMemoryProvider(MemoryProvider):
                     (turn.scope, _canonical(t)),
                 ).fetchone()
             if same:
-                merged_tags = sorted(set(tags + _as_json_list(same["tags"])))
-                merged_entities = sorted(set(ent + _as_json_list(same["entities"])))
+                existing_tags = _as_json_list(same["tags"])
+                existing_entities = _as_json_list(same["entities"])
+                merged_tags = sorted(set(tags + existing_tags))
+                merged_entities = sorted(set(ent + existing_entities))
                 if len(merged_tags) + len(merged_entities) > 32 and (ent or tags):
                     return {"error": "invalid_metadata"}
                 if external_id and same["external_id"] not in (None, external_id):
@@ -1223,7 +1269,18 @@ class AigentxMemoryProvider(MemoryProvider):
                 if promote:
                     db.execute("UPDATE facts SET other_builtin_kind=NULL WHERE id=?", (fid,))
                 effective_kind = kind if promote else same["kind"]
-                changed = bool(promote or verified or due or external_id or tags or ent)
+                tags_changed = bool(tags) and merged_tags != sorted(set(existing_tags))
+                entities_changed = bool(ent) and merged_entities != sorted(set(existing_entities))
+                due_changed = due is not None and due != same["review_at"]
+                ext_changed = bool(external_id and external_id != same["external_id"])
+                changed = bool(
+                    promote
+                    or verified
+                    or due_changed
+                    or ext_changed
+                    or tags_changed
+                    or entities_changed
+                )
                 if changed:
                     db.execute(
                         """UPDATE facts SET tags=?,entities=?,entities_text=?,source=?,kind=?,updated_at=?,
@@ -1237,12 +1294,12 @@ class AigentxMemoryProvider(MemoryProvider):
                             effective_kind,
                             now,
                             now if verified else None,
-                            due,
-                            external_id,
+                            due if due_changed else None,
+                            external_id if ext_changed else None,
                             fid,
                         ),
                     )
-                    if ent or tags:
+                    if tags_changed or entities_changed:
                         self._index(db, fid, same["text"], merged_tags, merged_entities)
                 return {
                     "id": fid,
@@ -1291,7 +1348,14 @@ class AigentxMemoryProvider(MemoryProvider):
             }
 
     @staticmethod
-    def _index(db, fid, text, tags, entities, *, preserve_canonical=False):
+    def _index_body(text, tags, entities):
+        aliases = {term for e in entities for term in _alias_terms("".join(_tokens(e)))}
+        words = _tokens(" ".join([text, *tags, *entities]))
+        aliases.update(_search_terms(words) - set(words))
+        return unicodedata.normalize("NFC", " ".join([text, *tags, *entities, *sorted(aliases)]))
+
+    @classmethod
+    def _index(cls, db, fid, text, tags, entities, *, preserve_canonical=False):
         # Recovery rebuilds only the search projection, not stored fact fields.
         if not preserve_canonical:
             canonical = _canonical(text)
@@ -1300,13 +1364,9 @@ class AigentxMemoryProvider(MemoryProvider):
                 (canonical, fid, canonical),
             )
         db.execute("DELETE FROM facts_fts WHERE rowid=?", (fid,))
-        aliases = {term for e in entities for term in _alias_terms("".join(_tokens(e)))}
-        words = _tokens(text)
-        aliases.update(_search_terms(words) - set(words))
-        body = " ".join([text, *tags, *entities, *sorted(aliases)])
         db.execute(
             "INSERT INTO facts_fts(rowid,body) VALUES(?,?)",
-            (fid, unicodedata.normalize("NFC", body)),
+            (fid, cls._index_body(text, tags, entities)),
         )
 
     @staticmethod
@@ -1504,7 +1564,19 @@ class AigentxMemoryProvider(MemoryProvider):
                     len(w) == 2 and _HAN_PAIR.match(w) for w in specific
                 ):
                     left, right = (_HAN_FILLER.sub(' ', s) for s in (query, body))
-                    if not any(
+                    has_whole_pair = any(
+                        not _HAN_FILLER.fullmatch(term)
+                        and re.search(
+                            rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])",
+                            query,
+                        )
+                        and re.search(
+                            rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])",
+                            body,
+                        )
+                        for term in specific
+                    )
+                    if not has_whole_pair and not any(
                         run in other
                         for source, other in ((left, right), (right, left))
                         for run in re.findall(r'[\u3400-\u9fff]{3,}', source)

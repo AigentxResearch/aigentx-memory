@@ -607,3 +607,73 @@ class Regression(ProviderCase):
         self.p.on_turn_start(9, "I prefer repeated note")
         sync_in_worker("I prefer repeated note", session_id="two")
         self.assertNotIn("I prefer repeated note", [r["text"] for r in self.items()])
+
+    def test_noop_duplicate_metadata_unchanged(self):
+        r1 = self.call(
+            "remember",
+            text="Atlas runs on 8080",
+            key="atlas.port",
+            tags=["ops"],
+            entities=["Atlas"],
+            review_days=30,
+        )
+        before_ts = self.p._conn.execute(
+            "SELECT updated_at FROM facts WHERE id=?", (r1["id"],)
+        ).fetchone()[0]
+        r2 = self.call(
+            "remember",
+            text="Atlas runs on 8080",
+            key="atlas.port",
+            tags=["ops"],
+            entities=["Atlas"],
+        )
+        self.assertTrue(r2["duplicate"])
+        self.assertFalse(r2["metadata_updated"])
+        after_ts = self.p._conn.execute(
+            "SELECT updated_at FROM facts WHERE id=?", (r1["id"],)
+        ).fetchone()[0]
+        self.assertEqual(before_ts, after_ts)
+        r3 = self.call(
+            "remember",
+            text="Atlas runs on 8080",
+            key="atlas.port",
+            tags=["ops", "prod"],
+        )
+        self.assertTrue(r3["metadata_updated"])
+        # Repeating the same active external_id is also a no-op (early return).
+        e1 = self.p._add_fact("External note", external_id="ext-1")
+        e_ts1 = self.p._conn.execute(
+            "SELECT updated_at FROM facts WHERE id=?", (e1["id"],)
+        ).fetchone()[0]
+        e2 = self.p._add_fact("External note", external_id="ext-1")
+        e_ts2 = self.p._conn.execute(
+            "SELECT updated_at FROM facts WHERE id=?", (e1["id"],)
+        ).fetchone()[0]
+        self.assertTrue(e2["duplicate"])
+        self.assertEqual(e_ts1, e_ts2)
+
+    def test_oxford_comma_revision_ids(self):
+        ids = [self.save(f"Note {i}") for i in range(3)]
+        self.p.on_turn_start(1, f"Forget #{ids[0]}, #{ids[1]}, and #{ids[2]}")
+        for fid in ids:
+            self.assertTrue(self.call("forget", id=fid).get("forgotten"))
+        self.assertFalse(self.items())
+        self.p.on_turn_start(2, "Remember my notes")
+        a = self.save("Note A")
+        b = self.save("Note B")
+        c = self.save("Note C")
+        for bad in (
+            f"Forget #{a}, , #{b}",
+            f"Forget #{a},, #{b}",
+            f"Forget #{a} and and #{b}",
+            f"Forget #{a}, and, #{b}",
+            f"Forget #{a}, #{b}, and",
+            f"Forget #{a},",
+        ):
+            self.p.on_turn_start(2, bad)
+            self.assertIn("error", self.call("forget", id=a), bad)
+        self.p.on_turn_start(3, f"Forget #{a}, aur #{b}")
+        self.assertTrue(self.call("forget", id=a).get("forgotten"))
+        self.assertTrue(self.call("forget", id=b).get("forgotten"))
+        self.p.on_turn_start(4, f"Forget #{c}, & #{c}")
+        self.assertTrue(self.call("forget", id=c).get("forgotten"))

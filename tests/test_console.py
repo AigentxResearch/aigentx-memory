@@ -88,3 +88,30 @@ class Console(ProviderCase):
         )
         self.assertEqual(result.get("error"), "setting_changed")
         self.assertEqual(self.items()[0]["text"], "Console orange")
+
+    def test_edit_unkeyed_active_fact_reports_keyed_error(self):
+        fid = self.save("Unkeyed active note")
+        for selector in (("--global",), ("--workspace", "proj-other")):
+            with self.subTest(selector=selector):
+                error = self.cli(*selector, "edit", str(fid), ok=False)
+                self.assertIn("Editing requires an active keyed setting", error)
+                self.assertNotIn("Select the owning scope", error)
+
+    def test_edit_noop_does_not_mark_metadata_updated(self):
+        fid = self.save(
+            "Citrus blue",
+            key="citrus.theme",
+            tags=["ui"],
+            entities=["Citrus"],
+            review_days=5,
+        )
+        before_ts = self.p._conn.execute(
+            "SELECT updated_at FROM facts WHERE id=?", (fid,)
+        ).fetchone()[0]
+        res = self.cli("edit", str(fid), data="Citrus blue\n")
+        self.assertTrue(res["duplicate"])
+        self.assertFalse(res["metadata_updated"])
+        after_ts = self.p._conn.execute(
+            "SELECT updated_at FROM facts WHERE id=?", (fid,)
+        ).fetchone()[0]
+        self.assertEqual(before_ts, after_ts)
