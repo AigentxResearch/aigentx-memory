@@ -1170,8 +1170,10 @@ class AigentxMemoryProvider(MemoryProvider):
                     (turn.scope, _canonical(t)),
                 ).fetchone()
             if same:
-                merged_tags = sorted(set(tags + _as_json_list(same["tags"])))
-                merged_entities = sorted(set(ent + _as_json_list(same["entities"])))
+                existing_tags = _as_json_list(same["tags"])
+                existing_entities = _as_json_list(same["entities"])
+                merged_tags = sorted(set(tags + existing_tags))
+                merged_entities = sorted(set(ent + existing_entities))
                 if len(merged_tags) + len(merged_entities) > 32 and (ent or tags):
                     return {"error": "invalid_metadata"}
                 if external_id and same["external_id"] not in (None, external_id):
@@ -1192,7 +1194,18 @@ class AigentxMemoryProvider(MemoryProvider):
                 if promote:
                     db.execute("UPDATE facts SET other_builtin_kind=NULL WHERE id=?", (fid,))
                 effective_kind = kind if promote else same["kind"]
-                changed = bool(promote or verified or due or external_id or tags or ent)
+                tags_changed = bool(tags) and merged_tags != sorted(set(existing_tags))
+                entities_changed = bool(ent) and merged_entities != sorted(set(existing_entities))
+                due_changed = due is not None and due != same["review_at"]
+                ext_changed = bool(external_id and external_id != same["external_id"])
+                changed = bool(
+                    promote
+                    or verified
+                    or due_changed
+                    or ext_changed
+                    or tags_changed
+                    or entities_changed
+                )
                 if changed:
                     db.execute(
                         """UPDATE facts SET tags=?,entities=?,entities_text=?,source=?,kind=?,updated_at=?,
@@ -1206,12 +1219,12 @@ class AigentxMemoryProvider(MemoryProvider):
                             effective_kind,
                             now,
                             now if verified else None,
-                            due,
-                            external_id,
+                            due if due_changed else None,
+                            external_id if ext_changed else None,
                             fid,
                         ),
                     )
-                    if ent or tags:
+                    if tags_changed or entities_changed:
                         self._index(db, fid, same["text"], merged_tags, merged_entities)
                 return {
                     "id": fid,
