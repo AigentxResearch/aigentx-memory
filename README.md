@@ -6,7 +6,7 @@
 [![Latest release](https://img.shields.io/github/v/release/AigentxResearch/aigentx-memory)](https://github.com/AigentxResearch/aigentx-memory/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-`0.2.5` · Development preview · MIT · Maintained by Aigentx Research. Community contributions welcome.
+`0.2.6` · Development preview · MIT · Maintained by Aigentx Research. Community contributions welcome.
 
 Suppose an editor switches from a light theme to a dark one. Save both changes under `editor.theme` and only the current value comes back in ordinary search. You can inspect the earlier value and restore it by ID. Unkeyed notes remain independent.
 

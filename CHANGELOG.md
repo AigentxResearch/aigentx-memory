@@ -3,6 +3,22 @@
 All notable changes to Aigentx Memory are documented here.
 Version numbers follow the plugin version in `plugin.yaml`.
 
+## [0.2.6] - 2026-12-29
+
+### Fixed
+
+- Improve CJK keyword search for multiple Han words, digit–Han pairs, and spelling variants in tags and entities. Existing v4 databases refresh affected search entries on reopen without changing the schema.
+- Recover damaged search indexes from supported legacy v3 databases and tolerate malformed metadata during recovery without discarding source facts.
+- Recognize Oxford commas in explicit revision-ID lists and keep ordinary quoted titles distinct from memory instructions.
+- Preserve capture behavior across supported Hermes host invocation paths, normalize line endings in origin attribution, and retain microsecond precision in review dates.
+- Avoid unnecessary updates on duplicate saves, report changes to dual-origin facts, and clarify why unkeyed facts cannot be edited from the console.
+
+### Security hardening
+
+- Improve URL credential detection performance and recognize additional token formats and credential fields.
+
+No new tools, dependencies, or schema version. Back up your memory database before upgrading.
+
 ## [0.2.5] - 2026-12-28
 
 ### Multilingual memory
