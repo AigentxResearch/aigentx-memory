@@ -594,3 +594,173 @@ class Regression(ProviderCase):
         proj.initialize("proj", hermes_home=self.home, agent_workspace="proj-x")
         proj.on_turn_start(1, f"Forget #{other}")
         self.assertEqual(call_in_worker(proj, "forget", other).get("error"), "not_found")
+
+    def test_dual_builtin_origin_reports_metadata_updated(self):
+        first = self.p._add_fact("Shared native entry", kind="memory_note", source="builtin")
+        before = self.p._conn.execute(
+            "SELECT updated_at, other_builtin_kind FROM facts WHERE id=?", (first["id"],)
+        ).fetchone()
+        second = self.p._add_fact("Shared native entry", kind="user_profile", source="builtin")
+        after = self.p._conn.execute(
+            "SELECT updated_at, other_builtin_kind FROM facts WHERE id=?", (first["id"],)
+        ).fetchone()
+        self.assertTrue(second["metadata_updated"])
+        self.assertEqual(after[1], "user_profile")
+        self.assertNotEqual(before[0], after[0])
+        third = self.p._add_fact("Shared native entry", kind="user_profile", source="builtin")
+        self.assertFalse(third["metadata_updated"])
+
+    def test_review_at_preserves_microseconds_on_whole_second(self):
+        from unittest.mock import patch
+
+        with patch.object(ax, "_now", return_value="2026-12-28T12:00:00.000000+00:00"):
+            res = self.call("remember", text="Whole second note", review_days=1)
+        row = self.p._conn.execute(
+            "SELECT review_at FROM facts WHERE id=?", (res["id"],)
+        ).fetchone()
+        self.assertEqual(row[0], "2026-12-29T12:00:00.000000+00:00")
+
+    def test_legacy_dual_origin_reconciles_crlf_multiline(self):
+        text_crlf = "Line one\r\nLine two"
+        directory = self.home / "memories"
+        directory.mkdir(exist_ok=True)
+        (directory / "USER.md").write_text(text_crlf, encoding="utf-8", newline="")
+        (directory / "MEMORY.md").write_text(text_crlf, encoding="utf-8", newline="")
+        fid = self.p._add_fact(text_crlf, kind="user_profile", source="builtin")["id"]
+        self.p.shutdown()
+        self.open()
+        other = self.p._conn.execute(
+            "SELECT other_builtin_kind FROM facts WHERE id=?", (fid,)
+        ).fetchone()[0]
+        self.assertEqual(other, "memory_note")
+
+    def test_worker_thread_sync_turn_captures_active_turn_and_respects_guards(self):
+        import threading
+
+        def sync_in_worker(text, session_id="one"):
+            t = threading.Thread(
+                target=lambda: self.p.sync_turn(text, "", session_id=session_id)
+            )
+            t.start()
+            t.join()
+
+        # Denied turn stays blocked on a fresh worker thread.
+        self.p.on_turn_start(1, "Do not save this")
+        sync_in_worker("I prefer blocked theme")
+        self.assertFalse(self.items())
+
+        # Stale copied blocked context stays blocked even during an allowed turn.
+        stale_blocked = contextvars.copy_context()
+        self.p.on_turn_start(2, "I prefer Emerald terminal theme")
+        stale_blocked.run(self.p.sync_turn, "I prefer Emerald terminal theme", "", session_id="one")
+        self.assertFalse(self.items())
+
+        # Fresh worker thread (missing contextvar, as in plugin-host RPC) captures active turn.
+        sync_in_worker("I prefer Emerald terminal theme")
+        self.assertEqual([r["text"] for r in self.items()], ["I prefer Emerald terminal theme"])
+
+        # Mismatched session after session switch stays blocked.
+        self.p.on_turn_start(3, "I prefer Amber terminal theme")
+        self.p.on_session_switch("two")
+        sync_in_worker("I prefer Amber terminal theme", session_id="one")
+        self.assertEqual([r["text"] for r in self.items()], ["I prefer Emerald terminal theme"])
+
+        # Delayed sync from an earlier same-session turn that already called
+        # aigentx_remember must not be attributed to the newer active turn.
+        self.p.on_turn_start(4, "I prefer Cobalt notebooks")
+        saved = self.call("remember", text="User prefers Cobalt notebooks")
+        self.assertIn("id", saved)
+        self.p.on_turn_start(5, "I prefer Cedar notebooks")
+        sync_in_worker("I prefer Cobalt notebooks", session_id="two")
+        self.assertEqual(
+            [r["text"] for r in self.items()],
+            ["User prefers Cobalt notebooks", "I prefer Emerald terminal theme"],
+        )
+
+        # Case-sensitive paths must not collapse to the same turn key.
+        self.p.on_turn_start(6, "I prefer path /srv/Alpha")
+        saved_upper = self.call("remember", text="Path is /srv/Alpha")
+        self.assertIn("id", saved_upper)
+        self.p.on_turn_start(7, "I prefer path /srv/alpha")
+        sync_in_worker("I prefer path /srv/Alpha", session_id="two")
+        self.assertNotIn("I prefer path /srv/Alpha", [r["text"] for r in self.items()])
+        sync_in_worker("I prefer path /srv/alpha", session_id="two")
+        self.assertIn("I prefer path /srv/alpha", [r["text"] for r in self.items()])
+
+        # Repeated identical messages in the same session are ambiguous without contextvars.
+        self.p.on_turn_start(8, "I prefer repeated note")
+        saved_rep = self.call("remember", text="User saved repeated note")
+        self.assertIn("id", saved_rep)
+        self.p.on_turn_start(9, "I prefer repeated note")
+        sync_in_worker("I prefer repeated note", session_id="two")
+        self.assertNotIn("I prefer repeated note", [r["text"] for r in self.items()])
+
+    def test_noop_duplicate_metadata_unchanged(self):
+        r1 = self.call(
+            "remember",
+            text="Atlas runs on 8080",
+            key="atlas.port",
+            tags=["ops"],
+            entities=["Atlas"],
+            review_days=30,
+        )
+        before_ts = self.p._conn.execute(
+            "SELECT updated_at FROM facts WHERE id=?", (r1["id"],)
+        ).fetchone()[0]
+        r2 = self.call(
+            "remember",
+            text="Atlas runs on 8080",
+            key="atlas.port",
+            tags=["ops"],
+            entities=["Atlas"],
+        )
+        self.assertTrue(r2["duplicate"])
+        self.assertFalse(r2["metadata_updated"])
+        after_ts = self.p._conn.execute(
+            "SELECT updated_at FROM facts WHERE id=?", (r1["id"],)
+        ).fetchone()[0]
+        self.assertEqual(before_ts, after_ts)
+        r3 = self.call(
+            "remember",
+            text="Atlas runs on 8080",
+            key="atlas.port",
+            tags=["ops", "prod"],
+        )
+        self.assertTrue(r3["metadata_updated"])
+        # Repeating the same active external_id is also a no-op (early return).
+        e1 = self.p._add_fact("External note", external_id="ext-1")
+        e_ts1 = self.p._conn.execute(
+            "SELECT updated_at FROM facts WHERE id=?", (e1["id"],)
+        ).fetchone()[0]
+        e2 = self.p._add_fact("External note", external_id="ext-1")
+        e_ts2 = self.p._conn.execute(
+            "SELECT updated_at FROM facts WHERE id=?", (e1["id"],)
+        ).fetchone()[0]
+        self.assertTrue(e2["duplicate"])
+        self.assertEqual(e_ts1, e_ts2)
+
+    def test_oxford_comma_revision_ids(self):
+        ids = [self.save(f"Note {i}") for i in range(3)]
+        self.p.on_turn_start(1, f"Forget #{ids[0]}, #{ids[1]}, and #{ids[2]}")
+        for fid in ids:
+            self.assertTrue(self.call("forget", id=fid).get("forgotten"))
+        self.assertFalse(self.items())
+        self.p.on_turn_start(2, "Remember my notes")
+        a = self.save("Note A")
+        b = self.save("Note B")
+        c = self.save("Note C")
+        for bad in (
+            f"Forget #{a}, , #{b}",
+            f"Forget #{a},, #{b}",
+            f"Forget #{a} and and #{b}",
+            f"Forget #{a}, and, #{b}",
+            f"Forget #{a}, #{b}, and",
+            f"Forget #{a},",
+        ):
+            self.p.on_turn_start(2, bad)
+            self.assertIn("error", self.call("forget", id=a), bad)
+        self.p.on_turn_start(3, f"Forget #{a}, aur #{b}")
+        self.assertTrue(self.call("forget", id=a).get("forgotten"))
+        self.assertTrue(self.call("forget", id=b).get("forgotten"))
+        self.p.on_turn_start(4, f"Forget #{c}, & #{c}")
+        self.assertTrue(self.call("forget", id=c).get("forgotten"))
