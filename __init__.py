@@ -330,12 +330,10 @@ def _search_terms(tokens):
     """Expand search copies only, never identifiers, entities or stored values."""
     terms = set(tokens)
     for token in tokens:
-        if any(c.isdigit() for c in token):
-            continue
         if not token.isascii():
             for span in _HAN_FILLER.split(token):
                 terms.update(_HAN_PAIR.findall(span))
-        if len(token) < 4:
+        if any(c.isdigit() for c in token) or len(token) < 4:
             continue
         if token in _ROMAN_VARIANTS:
             terms.add(_ROMAN_VARIANTS[token])

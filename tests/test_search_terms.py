@@ -73,3 +73,23 @@ class SearchTerms(ProviderCase):
         self.assertEqual(next(r['text'] for r in self.items() if r['id'] == current), text)
         self.assertIsNone(self.p._conn.execute('SELECT 1 FROM facts_fts WHERE rowid=?', (old,)).fetchone())
         self.assertEqual(self.p._conn.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+
+    def test_cjk_sentences_with_digits_index_han_pairs(self):
+        cases = [
+            ('2026年会議は東京です', ('東京',)),
+            ('2026年の会議は東京です', ('会議', '東京')),
+            ('私は3月に京都へ行きます', ('京都',)),
+            ('私は12時に昼食を食べます', ('昼食',)),
+        ]
+        for i, (text, queries) in enumerate(cases):
+            self.open(agent_workspace=f'cjk-digit-{i}')
+            fid = self.save(text)
+            for query in queries:
+                with self.subTest(text=text, query=query):
+                    hits = self.call('recall', query=query)['results']
+                    self.assertEqual([r['id'] for r in hits], [fid])
+                    self.assertIn(text, self.p.prefetch(query))
+        self.open(agent_workspace='cjk-digit-distinct')
+        self.save('Éclair92')
+        self.assertFalse(self.call('recall', query='eclair92')['results'])
+        self.assertFalse(self.call('recall', query='Éclair93')['results'])
