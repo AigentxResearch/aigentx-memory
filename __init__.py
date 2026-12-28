@@ -1128,7 +1128,7 @@ class AigentxMemoryProvider(MemoryProvider):
                 return {"error": "invalid_review_days"}
             due = (
                 datetime.fromisoformat(now) + timedelta(days=review_days)
-            ).isoformat()
+            ).isoformat(timespec="microseconds")
         session = hashlib.sha256(turn.session.encode()).hexdigest()[:16]
         with self._lock, self._conn as db:
             if turn.binding is not self._binding:
@@ -1182,7 +1182,12 @@ class AigentxMemoryProvider(MemoryProvider):
             if same:
                 fid = same["id"]
                 # Keep one recall/FTS row, but remember both native origins.
-                if source == same["source"] == "builtin" and kind != same["kind"]:
+                other_changed = (
+                    source == same["source"] == "builtin"
+                    and kind != same["kind"]
+                    and same["other_builtin_kind"] != kind
+                )
+                if other_changed:
                     db.execute(
                         "UPDATE facts SET other_builtin_kind=? WHERE id=?", (kind, fid)
                     )
@@ -1190,7 +1195,9 @@ class AigentxMemoryProvider(MemoryProvider):
                 if promote:
                     db.execute("UPDATE facts SET other_builtin_kind=NULL WHERE id=?", (fid,))
                 effective_kind = kind if promote else same["kind"]
-                changed = bool(promote or verified or due or external_id or tags or ent)
+                changed = bool(
+                    promote or other_changed or verified or due or external_id or tags or ent
+                )
                 if changed:
                     db.execute(
                         """UPDATE facts SET tags=?,entities=?,entities_text=?,source=?,kind=?,updated_at=?,
