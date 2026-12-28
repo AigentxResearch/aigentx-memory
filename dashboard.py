@@ -110,7 +110,10 @@ def main():
                     "Protected content cannot be edited. Use forget or confirmed purge by ID."
                 )
             if not item:
-                if any(v["id"] == a.id for v in old):
+                if any(
+                    v["id"] == a.id and v.get("key") and v.get("scope") != p.scope
+                    for v in old
+                ):
                     parser.error(_SCOPE_HINT)
                 parser.error("Editing requires an active keyed setting")
             print(
