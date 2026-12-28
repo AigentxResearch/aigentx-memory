@@ -73,3 +73,9 @@ class SearchTerms(ProviderCase):
         self.assertEqual(next(r['text'] for r in self.items() if r['id'] == current), text)
         self.assertIsNone(self.p._conn.execute('SELECT 1 FROM facts_fts WHERE rowid=?', (old,)).fetchone())
         self.assertEqual(self.p._conn.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+
+    def test_index_expands_search_variants_for_tags_and_entities(self):
+        fid_tag = self.save('Morning menu', tags=['naashte'])
+        fid_ent = self.save('Office address', entities=['daftaar'])
+        self.assertEqual([r['id'] for r in self.call('recall', query='nashte')['results']], [fid_tag])
+        self.assertEqual([r['id'] for r in self.call('recall', query='daftar')['results']], [fid_ent])
