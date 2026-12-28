@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 from typing import NamedTuple
+from collections import deque
 from contextlib import closing
 from itertools import zip_longest
 import hashlib
@@ -202,6 +203,8 @@ class _Turn(NamedTuple):
     action: str
     targets: frozenset
     saved: threading.Event
+    message_key: str = ""
+    ambiguous: bool = False
 
 
 _LOCAL_REQUEST = re.compile(
@@ -582,6 +585,12 @@ def _canonical(text):
     return hashlib.sha256(normalized.encode()).hexdigest()
 
 
+def _exact_turn_key(text):
+    # Case- and whitespace-sensitive key for host-boundary turn matching.
+    normalized = unicodedata.normalize("NFC", text)
+    return hashlib.sha256(normalized.encode()).hexdigest()
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
@@ -604,6 +613,7 @@ class AigentxMemoryProvider(MemoryProvider):
         self._project = None
         self._binding = object()
         self._turn_context = ContextVar("aigentx_turn", default=None)
+        self._seen_turn_keys = deque(maxlen=128)
         self._reset_turn()
         self._db_path: Optional[Path] = None
 
@@ -675,6 +685,7 @@ class AigentxMemoryProvider(MemoryProvider):
             self.settings_error = "invalid_settings"
             logger.warning("Aigentx disabled: check aigentx-settings.json")
         self._project = settings.get("project")
+        self._seen_turn_keys.clear()
         self.scope = _scope(
             kwargs.get("agent_workspace"), kwargs.get("cwd"), self._project
         )
@@ -1057,7 +1068,14 @@ class AigentxMemoryProvider(MemoryProvider):
             "To promote built-in memory, remember exact text first and verify success before removal."
         )
 
-    def _reset_turn(self, blocked=None, action="", targets=frozenset()):
+    def _reset_turn(
+        self,
+        blocked=None,
+        action="",
+        targets=frozenset(),
+        message_key="",
+        ambiguous=False,
+    ):
         # MemoryManager copies the caller context into its background queue.
         # Only the saved bit is shared, and only within the original turn.
         self._turn = _Turn(
@@ -1068,30 +1086,45 @@ class AigentxMemoryProvider(MemoryProvider):
             action,
             targets,
             threading.Event(),
+            message_key,
+            ambiguous,
         )
         self._turn_context.set(self._turn)
 
     def on_turn_start(self, turn_number, message, **kwargs):
         text = (message or "").strip()
+        msg_key = _exact_turn_key(text) if text else ""
         with self._lock:
+            token = (self._session_id, msg_key) if msg_key else None
+            ambiguous = bool(token and token in self._seen_turn_keys)
+            if token:
+                self._seen_turn_keys.append(token)
             if (
                 self.mode == "private"
                 or kwargs.get("author_is_bot")
                 or _contains_secret(text)
                 or _UNTRUSTED.search(text)
             ):
-                self._reset_turn(True)
+                self._reset_turn(True, message_key=msg_key, ambiguous=ambiguous)
                 return
             request = _REVISION_REQUEST.match(text)
             if request:
                 self._reset_turn(
-                    True, request[1].lower(), _revision_ids(text[request.end() :])
+                    True,
+                    request[1].lower(),
+                    _revision_ids(text[request.end() :]),
+                    message_key=msg_key,
+                    ambiguous=ambiguous,
                 )
                 return
             manual = self.mode == "manual" and not (
                 _MANUAL_SAVE.search(text) or _LOCAL_REQUEST.match(text)
             )
-            self._reset_turn(bool(manual or _DENY.search(text) or _uncertain_capture(text)))
+            self._reset_turn(
+                bool(manual or _DENY.search(text) or _uncertain_capture(text)),
+                message_key=msg_key,
+                ambiguous=ambiguous,
+            )
 
     def on_session_switch(self, new_session_id, **kwargs):
         with self._lock:
@@ -1719,7 +1752,18 @@ class AigentxMemoryProvider(MemoryProvider):
             if turn_author and turn_author.get("is_bot"):
                 return
             text = (user_content or "").strip()
-            turn = self._turn_context.get()
+            ctx_turn = self._turn_context.get()
+            if ctx_turn is not None:
+                turn = ctx_turn
+            elif (
+                text
+                and not self._turn.ambiguous
+                and self._turn.message_key
+                and _exact_turn_key(text) == self._turn.message_key
+            ):
+                turn = self._turn
+            else:
+                return
             if (
                 turn is None
                 or turn.binding is not self._binding

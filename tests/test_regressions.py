@@ -547,6 +547,67 @@ class Regression(ProviderCase):
         self.p.on_turn_start(2, f"Restore #{g1}")
         self.assertEqual(self.call("restore", id=g1).get("error"), "not_found")
 
+    def test_worker_thread_sync_turn_captures_active_turn_and_respects_guards(self):
+        import threading
+
+        def sync_in_worker(text, session_id="one"):
+            t = threading.Thread(
+                target=lambda: self.p.sync_turn(text, "", session_id=session_id)
+            )
+            t.start()
+            t.join()
+
+        # Denied turn stays blocked on a fresh worker thread.
+        self.p.on_turn_start(1, "Do not save this")
+        sync_in_worker("I prefer blocked theme")
+        self.assertFalse(self.items())
+
+        # Stale copied blocked context stays blocked even during an allowed turn.
+        stale_blocked = contextvars.copy_context()
+        self.p.on_turn_start(2, "I prefer Emerald terminal theme")
+        stale_blocked.run(self.p.sync_turn, "I prefer Emerald terminal theme", "", session_id="one")
+        self.assertFalse(self.items())
+
+        # Fresh worker thread (missing contextvar, as in plugin-host RPC) captures active turn.
+        sync_in_worker("I prefer Emerald terminal theme")
+        self.assertEqual([r["text"] for r in self.items()], ["I prefer Emerald terminal theme"])
+
+        # Mismatched session after session switch stays blocked.
+        self.p.on_turn_start(3, "I prefer Amber terminal theme")
+        self.p.on_session_switch("two")
+        sync_in_worker("I prefer Amber terminal theme", session_id="one")
+        self.assertEqual([r["text"] for r in self.items()], ["I prefer Emerald terminal theme"])
+
+        # Delayed sync from an earlier same-session turn that already called
+        # aigentx_remember must not be attributed to the newer active turn.
+        self.p.on_turn_start(4, "I prefer Cobalt notebooks")
+        saved = self.call("remember", text="User prefers Cobalt notebooks")
+        self.assertIn("id", saved)
+        self.p.on_turn_start(5, "I prefer Cedar notebooks")
+        sync_in_worker("I prefer Cobalt notebooks", session_id="two")
+        self.assertEqual(
+            [r["text"] for r in self.items()],
+            ["User prefers Cobalt notebooks", "I prefer Emerald terminal theme"],
+        )
+
+        # Case-sensitive paths must not collapse to the same turn key.
+        self.p.on_turn_start(6, "I prefer path /srv/Alpha")
+        saved_upper = self.call("remember", text="Path is /srv/Alpha")
+        self.assertIn("id", saved_upper)
+        self.p.on_turn_start(7, "I prefer path /srv/alpha")
+        sync_in_worker("I prefer path /srv/Alpha", session_id="two")
+        self.assertNotIn("I prefer path /srv/Alpha", [r["text"] for r in self.items()])
+        sync_in_worker("I prefer path /srv/alpha", session_id="two")
+        self.assertIn("I prefer path /srv/alpha", [r["text"] for r in self.items()])
+
+        # Repeated identical messages in the same session are ambiguous without contextvars.
+        self.p.on_turn_start(8, "I prefer repeated note")
+        saved_rep = self.call("remember", text="User saved repeated note")
+        self.assertIn("id", saved_rep)
+        self.p.on_turn_start(9, "I prefer repeated note")
+        sync_in_worker("I prefer repeated note", session_id="two")
+        self.assertNotIn("I prefer repeated note", [r["text"] for r in self.items()])
+
     def test_noop_duplicate_metadata_unchanged(self):
         r1 = self.call(
             "remember",
