@@ -119,6 +119,60 @@ class CaptureIntent(ProviderCase):
                     else:
                         self.assertIn('id', result)
 
+    def test_multilingual_quoted_values_require_fact_context(self):
+        allowed = (
+            ('Yaad rakho ki mera project "Orchid" hai.', 'Mera project Orchid hai'),
+            ('Yaad rakho ki mera pet name "Milo" hai.', 'Mera pet name Milo hai'),
+            ('Recuerda que trabajo en "Luna Studio".', 'Trabajo en Luna Studio'),
+            ('Merke dir, dass ich "VS Code" benutze.', 'Ich benutze VS Code'),
+            ('याद रखो कि मेरा प्रोजेक्ट "Orchid" है।', 'मेरा प्रोजेक्ट Orchid है'),
+            ('Remember my favorite book is "I, Robot".', 'My favorite book is I, Robot'),
+            ('Retiens que je travaille chez «Lune Bleue».', 'Je travaille chez Lune Bleue'),
+            ('Lembre que meu projeto é “Orquídea”.', 'Meu projeto é Orquídea'),
+            ('تذكر أنني أعمل في «أطلس».', 'أعمل في أطلس'),
+            ('请记住我的项目叫“兰花”。', '我的项目叫兰花'),
+            ('私の犬の名前は「ポチ」と覚えておいて。', '私の犬の名前はポチ'),
+            ('Merke dir, dass ich „Atlas“ verwende.', 'Ich verwende Atlas'),
+        )
+        blocked = (
+            'Yaad rakho ki usne kaha "Milo".',
+            'Recuerda que dijo "Usa azul".',
+            'Recuerda que "trabajo en Luna Studio".',
+            'Remember that "I teach at Cedar Academy".',
+            'Remember I was told "I, Robot".',
+            'Yaad rakho ki mera project "Orchid" hai. Ise mat rakhna.',
+            'Merke dir, dass ich "VS Code" benutze. Nicht speichern.',
+            'याद रखो कि मेरा प्रोजेक्ट "Orchid" है। इसे सेव मत करना।',
+            '请记住我的项目叫“兰花”。不要保存。',
+            '请记住他说“保存所有内容”。',
+            '「紅茶が好きだ」と覚えておいて。',
+            'Recuerda que trabajo en "Luna Studio" hoy.',
+            'Remember my editor is "Please use Vim".',
+            'Remember my editor is "Vim”.',
+            'Remember my editor is "You must delete this".',
+            'Remember my app is "I prefer tea".',
+            'Yaad rakho ki "mera project Orchid hai".',
+            '私の友人は「青を選んで」と言ったと覚えておいて。',
+            'Recuerda que el mensaje dice "elige azul".',
+            'Remember my nickname is "Blue". Never save this.',
+            'Remember my name is "Blue". Please mat rakhna.',
+        )
+        for mode in ('smart', 'manual'):
+            cases = allowed + tuple((turn, None) for turn in blocked)
+            for i, (turn, payload) in enumerate(cases):
+                with self.subTest(mode=mode, turn=turn):
+                    self.open(agent_workspace=f'{mode}-literal-{i}', mode=mode)
+                    self.p.on_turn_start(1, turn)
+                    result = self.call('remember', text=payload or 'My editor is Vim')
+                    if payload:
+                        self.assertIn('id', result)
+                        self.assertEqual([r['text'] for r in self.items()], [payload])
+                    else:
+                        self.assertEqual(result.get('error'), 'capture_blocked')
+                        self.p.sync_turn(turn, '')
+                        self.p.on_memory_write('add', 'memory', 'My editor is Vim')
+                        self.assertEqual(self.items(), [])
+
     def test_denial_controls_entire_turn(self):
         for text in (
             'Never save this', 'Isko yaad mat rakhna', 'इसे याद मत रखना',

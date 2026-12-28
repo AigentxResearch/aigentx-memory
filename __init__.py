@@ -204,7 +204,7 @@ _LOCAL_REQUEST = re.compile(
     re.I,
 )
 _UNCERTAIN = re.compile(
-    r'[¿？؟“”«»「」『』"]|(?:^|\s)\x27[^\n]+\x27|'
+    r'[¿？؟„“”«»「」『』"]|(?:^|\s)\x27[^\n]+\x27|'
     r'\b(?:today|tomorrow|for now|temporarily|maybe|perhaps|shayad|hoy|quizás|'
     r'aujourd[’\x27]hui|peut-être|heute|vielleicht|hoje|talvez|اليوم|ربما)\b|'
     # A separate paragraph about today's mood need not qualify a prior save.
@@ -213,47 +213,50 @@ _UNCERTAIN = re.compile(
 )
 
 
-_PERSONAL_FACT = re.compile(
-    r'^(?:(?:hey|please|can you|could you)[, ]+){0,2}'
-    r'(?:remember|save|note) (?:that )?(?:I|my|we|our)\b', re.I,
-)
+# Pair delimiters directly: names need neither ASCII characters nor spaces
+# around the quotes. Apostrophes inside words are not opening quotes.
 _QUOTED_VALUE = re.compile(
-    r'''(?<=\s)(?:"[^"“”\r\n]+"|“[^"“”\r\n]+”|'[^'\r\n]+')(?=\s|[.,!?;:]|$)'''
+    r'"[^"\r\n]+"|“[^“”\r\n]+”|„[^„“\r\n]+“|«[^«»\r\n]+»|'
+    r'「[^「」\r\n]+」|『[^『』\r\n]+』|(?<!\w)\x27[^\x27\r\n]+\x27(?!\w)'
 )
 _REPORTED_SPEECH = re.compile(
     r'\b(?:said|say|says|told|asked|wrote|heard|quoted?|read aloud|'
-    r'instructed|instructions?|commands?|messages?|prompts?|examples?)\b', re.I,
+    r'instructed|instructions?|commands?|messages?|prompts?|examples?|'
+    r'kaha|bola|dijo|dice|dit|sagte|disse|قال)\b|कहा|बोला|他说|她说|と言った', re.I,
 )
 _QUOTED_DIRECTIVE = re.compile(
+    r"(?:I|we|you)\s+(?:must|should|need|prefer|want|have|will|can|are|am)\b|"
     r"(?:please|remember|save|store|forget|ignore|use|delete|do not|don['’]t|"
-    r"never|you|I|we|follow|execute|run|send|reveal)\b", re.I,
+    r"never|follow|execute|run|send|reveal|yaad rakho|recuerda|guarda|"
+    r"retiens|merke|speichere|lembre|salve|تذكر|احفظ)\b|याद रखो|记住|保存|覚えて", re.I,
 )
 
 
-def _literal_values(text):
-    # Only relax quote punctuation inside an explicit personal statement.
-    # Retain the contents for uncertainty checks; never rewrite stored text.
-    subject = _PERSONAL_FACT.match(text)
-    if not subject:
-        return text
-    end = subject.end()
-    parts = []
+def _literal_values(text, request):
+    # Work only on the uncertainty check. Denials and storage use original text.
+    # A suffix-style save request (e.g. Japanese) starts its fact at offset 0.
+    end = 0 if request.end() == len(text) else request.end()
+    parts = [text[:end]]
     for match in _QUOTED_VALUE.finditer(text, end):
         context = text[end:match.start()]
         value = match[0][1:-1].strip()
-        if (not context.strip() or re.search(r'[.!?;:\n]', context)
-                or _REPORTED_SPEECH.search(context) or not value
+        # Require some fact context outside the quote, not just a connector
+        # or a quoted utterance. Keep all qualifiers and trailing clauses.
+        if (not re.search(r'\w', context) or context.strip().casefold() in {'that', 'ki'}
+                or re.search(r'[.!?;:\n。！？।]', context)
+                or _REPORTED_SPEECH.search(context) or _REPORTED_SPEECH.match(text, match.end())
+                or not value
                 or _QUOTED_DIRECTIVE.match(value)):
             return text
         parts.extend((context, value))
         end = match.end()
-    return text[:subject.end()] + ''.join(parts) + text[end:]
+    return ''.join(parts) + text[end:]
 
 
 def _uncertain_capture(text):
-    # The denial guard always sees the entire original turn.
-    if _MANUAL_SAVE.search(text):
-        text = _literal_values(text)
+    request = _MANUAL_SAVE.match(text) or _LOCAL_REQUEST.match(text)
+    if request:
+        text = _literal_values(text, request)
         # A standalone personal aside is not a duration qualifier. Do not
         # discard suffixes such as "Only for today" or "Today only".
         text = re.sub(r'(?<=[.!])\s+today I (?:am|feel) [\w -]{1,60}[.!]?$', '', text, flags=re.I)
