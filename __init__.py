@@ -980,8 +980,14 @@ class AigentxMemoryProvider(MemoryProvider):
             for fid, text, tags, entities in source.execute(
                 "SELECT id,text,tags,entities FROM facts WHERE active=1"
             ):
-                self._index(clean, fid, text, json.loads(tags), json.loads(entities),
-                            preserve_canonical=True)
+                self._index(
+                    clean,
+                    fid,
+                    text,
+                    _as_json_list(tags),
+                    _as_json_list(entities),
+                    preserve_canonical=True,
+                )
             clean.execute("INSERT INTO facts_fts(facts_fts) VALUES('integrity-check')")
             if clean.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                 raise sqlite3.DatabaseError("Rebuilt database failed verification")
@@ -1866,7 +1872,7 @@ class AigentxMemoryProvider(MemoryProvider):
             other_target, expected_other = kinds[kind]
             if other_kind is not None and other_kind != expected_other:
                 continue
-            stripped = (text or "").strip()
+            stripped = (text or "").strip().replace("\r\n", "\n").replace("\r", "\n")
             other_entries = entries[other_target]
             if other_entries is None or stripped not in other_entries:
                 continue

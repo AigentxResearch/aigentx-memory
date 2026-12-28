@@ -547,6 +547,20 @@ class Regression(ProviderCase):
         self.p.on_turn_start(2, f"Restore #{g1}")
         self.assertEqual(self.call("restore", id=g1).get("error"), "not_found")
 
+    def test_legacy_dual_origin_reconciles_crlf_multiline(self):
+        text_crlf = "Line one\r\nLine two"
+        directory = self.home / "memories"
+        directory.mkdir(exist_ok=True)
+        (directory / "USER.md").write_text(text_crlf, encoding="utf-8", newline="")
+        (directory / "MEMORY.md").write_text(text_crlf, encoding="utf-8", newline="")
+        fid = self.p._add_fact(text_crlf, kind="user_profile", source="builtin")["id"]
+        self.p.shutdown()
+        self.open()
+        other = self.p._conn.execute(
+            "SELECT other_builtin_kind FROM facts WHERE id=?", (fid,)
+        ).fetchone()[0]
+        self.assertEqual(other, "memory_note")
+
     def test_worker_thread_sync_turn_captures_active_turn_and_respects_guards(self):
         import threading
 
