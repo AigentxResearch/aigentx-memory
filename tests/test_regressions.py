@@ -589,3 +589,21 @@ class Regression(ProviderCase):
             [r["text"] for r in self.items()],
             ["User prefers Cobalt notebooks", "I prefer Emerald terminal theme"],
         )
+
+        # Case-sensitive paths must not collapse to the same turn key.
+        self.p.on_turn_start(6, "I prefer path /srv/Alpha")
+        saved_upper = self.call("remember", text="Path is /srv/Alpha")
+        self.assertIn("id", saved_upper)
+        self.p.on_turn_start(7, "I prefer path /srv/alpha")
+        sync_in_worker("I prefer path /srv/Alpha", session_id="two")
+        self.assertNotIn("I prefer path /srv/Alpha", [r["text"] for r in self.items()])
+        sync_in_worker("I prefer path /srv/alpha", session_id="two")
+        self.assertIn("I prefer path /srv/alpha", [r["text"] for r in self.items()])
+
+        # Repeated identical messages in the same session are ambiguous without contextvars.
+        self.p.on_turn_start(8, "I prefer repeated note")
+        saved_rep = self.call("remember", text="User saved repeated note")
+        self.assertIn("id", saved_rep)
+        self.p.on_turn_start(9, "I prefer repeated note")
+        sync_in_worker("I prefer repeated note", session_id="two")
+        self.assertNotIn("I prefer repeated note", [r["text"] for r in self.items()])
