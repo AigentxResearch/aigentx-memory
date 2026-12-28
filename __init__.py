@@ -213,21 +213,47 @@ _UNCERTAIN = re.compile(
 )
 
 
+_PERSONAL_FACT = re.compile(
+    r'^(?:(?:hey|please|can you|could you)[, ]+){0,2}'
+    r'(?:remember|save|note) (?:that )?(?:I|my|we|our)\b', re.I,
+)
+_QUOTED_VALUE = re.compile(
+    r'''(?<=\s)(?:"[^"“”\r\n]+"|“[^"“”\r\n]+”|'[^'\r\n]+')(?=\s|[.,!?;:]|$)'''
+)
+_REPORTED_SPEECH = re.compile(
+    r'\b(?:said|say|says|told|asked|wrote|heard|quoted?|read aloud|'
+    r'instructed|instructions?|commands?|messages?|prompts?|examples?)\b', re.I,
+)
+_QUOTED_DIRECTIVE = re.compile(
+    r"(?:please|remember|save|store|forget|ignore|use|delete|do not|don['’]t|"
+    r"never|you|I|we|follow|execute|run|send|reveal)\b", re.I,
+)
+
+
+def _literal_values(text):
+    # Only relax quote punctuation inside an explicit personal statement.
+    # Retain the contents for uncertainty checks; never rewrite stored text.
+    subject = _PERSONAL_FACT.match(text)
+    if not subject:
+        return text
+    end = subject.end()
+    parts = []
+    for match in _QUOTED_VALUE.finditer(text, end):
+        context = text[end:match.start()]
+        value = match[0][1:-1].strip()
+        if (not context.strip() or re.search(r'[.!?;:\n]', context)
+                or _REPORTED_SPEECH.search(context) or not value
+                or _QUOTED_DIRECTIVE.match(value)):
+            return text
+        parts.extend((context, value))
+        end = match.end()
+    return text[:subject.end()] + ''.join(parts) + text[end:]
+
+
 def _uncertain_capture(text):
-    # Inspect the whole turn for denials separately. Here, distinguish a
-    # literal setting value from a quoted instruction or example.
+    # The denial guard always sees the entire original turn.
     if _MANUAL_SAVE.search(text):
-        text = re.sub(
-            # Limit unquoting to value slots, not arbitrary first-person
-            # clauses (which can introduce reported speech or instructions).
-            r'(\bmy [\w -]{1,50} is |\bremember (?:that )?I (?:'
-            r'(?:use|own|bought|read|prefer|like|love|play|watch)(?: the (?:book|app|film|game))?|'
-            r'(?:work|live|study|volunteer) (?:at|in|near|for|with)|'
-            r'(?:named|call|called|renamed) (?:my|our|the) [\w-]+(?: [\w-]+){0,3}) )'
-            r'''(?!['"“]\s*(?:please|remember|save|store|forget|ignore|use|delete)\b)'''
-            r'''(?:(['"])[\w.+ -]{1,48}\2|“[\w.+ -]{1,48}”)''',
-            lambda m: m[1] + m[0][len(m[1]) + 1:-1], text, flags=re.I,
-        )
+        text = _literal_values(text)
         # A standalone personal aside is not a duration qualifier. Do not
         # discard suffixes such as "Only for today" or "Today only".
         text = re.sub(r'(?<=[.!])\s+today I (?:am|feel) [\w -]{1,60}[.!]?$', '', text, flags=re.I)
