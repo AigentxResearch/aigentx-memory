@@ -584,3 +584,14 @@ class Regression(ProviderCase):
         ):
             with self.subTest(benign=benign):
                 self.assertFalse(ax._contains_secret(benign))
+        import time
+        for count in (250, 500, 1000, 2000):
+            sample = "seg-" * count + "plain"
+            start = time.perf_counter()
+            self.assertIsNone(ax._SENSITIVE_FIELD.search(sample))
+            self.assertFalse(ax._has_prefixed_token_field(sample))
+            elapsed = time.perf_counter() - start
+            self.assertLess(elapsed, 0.05, f"field scan took {elapsed:.4f}s for {count} segments")
+        self.assertTrue(ax._contains_secret("x--foo-token=SyntheticDash_123456"))
+        self.assertTrue(ax._contains_secret("my-multi-part-token: SyntheticDash_123456"))
+        self.assertFalse(ax._contains_secret("my-multi-part-token without assignment"))
