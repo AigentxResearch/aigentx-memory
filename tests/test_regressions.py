@@ -546,3 +546,47 @@ class Regression(ProviderCase):
         self.assertEqual(self.call("forget", id=g2).get("error"), "not_found")
         self.p.on_turn_start(2, f"Restore #{g1}")
         self.assertEqual(self.call("restore", id=g1).get("error"), "not_found")
+
+    def test_noop_duplicate_metadata_unchanged(self):
+        r1 = self.call(
+            "remember",
+            text="Atlas runs on 8080",
+            key="atlas.port",
+            tags=["ops"],
+            entities=["Atlas"],
+            review_days=30,
+        )
+        before_ts = self.p._conn.execute(
+            "SELECT updated_at FROM facts WHERE id=?", (r1["id"],)
+        ).fetchone()[0]
+        r2 = self.call(
+            "remember",
+            text="Atlas runs on 8080",
+            key="atlas.port",
+            tags=["ops"],
+            entities=["Atlas"],
+        )
+        self.assertTrue(r2["duplicate"])
+        self.assertFalse(r2["metadata_updated"])
+        after_ts = self.p._conn.execute(
+            "SELECT updated_at FROM facts WHERE id=?", (r1["id"],)
+        ).fetchone()[0]
+        self.assertEqual(before_ts, after_ts)
+        r3 = self.call(
+            "remember",
+            text="Atlas runs on 8080",
+            key="atlas.port",
+            tags=["ops", "prod"],
+        )
+        self.assertTrue(r3["metadata_updated"])
+        # Repeating the same active external_id is also a no-op (early return).
+        e1 = self.p._add_fact("External note", external_id="ext-1")
+        e_ts1 = self.p._conn.execute(
+            "SELECT updated_at FROM facts WHERE id=?", (e1["id"],)
+        ).fetchone()[0]
+        e2 = self.p._add_fact("External note", external_id="ext-1")
+        e_ts2 = self.p._conn.execute(
+            "SELECT updated_at FROM facts WHERE id=?", (e1["id"],)
+        ).fetchone()[0]
+        self.assertTrue(e2["duplicate"])
+        self.assertEqual(e_ts1, e_ts2)
