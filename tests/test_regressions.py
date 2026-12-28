@@ -557,6 +557,8 @@ class Regression(ProviderCase):
             "https://:a:b@example.com/path",
             "https://a:b:@example.com/path",
             "https://user@name:pass@example.com/path",
+            "https://foo.com?x=http://user:pass@host",
+            "https://outer.example?next=https://u:p@inner.example/p",
         )
         for url in flagged:
             with self.subTest(url=url):
@@ -567,12 +569,17 @@ class Regression(ProviderCase):
             "https://:pass@example.com/path",
             "https://user:@example.com/path",
             "https://user@example.com/path",
+            "https://foo.com?x=http://example.com",
         ):
             with self.subTest(benign=benign):
                 self.assertFalse(ax._has_url_credential(benign))
         self.assertFalse(ax._contains_secret("https://example.com:8443/path"))
-        sample = "a://b:" + "x:" * 10000 + "end"
-        start = time.perf_counter()
-        self.assertFalse(ax._contains_secret(sample))
-        elapsed = time.perf_counter() - start
-        self.assertLess(elapsed, 0.2, f"URL risk check took {elapsed:.3f}s")
+        for sample in (
+            "a://b:" + "x:" * 10000 + "end",
+            "a" * 50000,
+            "http://" * 5000 + "plain",
+        ):
+            start = time.perf_counter()
+            self.assertFalse(ax._contains_secret(sample))
+            elapsed = time.perf_counter() - start
+            self.assertLess(elapsed, 0.2, f"URL risk check took {elapsed:.3f}s")

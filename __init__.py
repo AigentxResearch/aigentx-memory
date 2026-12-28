@@ -287,17 +287,26 @@ _RISK = re.compile(
     r"\b(?:ssn|aadhaar|passport number|credit card number)\b",
     re.I,
 )
-_URL_AUTHORITY = re.compile(r"\w+://([^/\s]+)")
+_URL_AUTH_END = re.compile(r"[/\s]")
 
 
 def _has_url_credential(text: str) -> bool:
-    """Linear-time equivalent of ``\\w+://[^/\\s]+:[^/\\s]+@`` (no backtracking)."""
-    for match in _URL_AUTHORITY.finditer(text):
-        authority = match.group(1)
-        at = authority.rfind("@")
-        if at >= 2 and ":" in authority[1 : at - 1]:
-            return True
-    return False
+    """Linear-time equivalent of ``\\w+://[^/\\s]+:[^/\\s]+@`` (handles overlaps)."""
+    n = len(text)
+    pos = 0
+    while True:
+        idx = text.find("://", pos)
+        if idx < 0:
+            return False
+        start = idx + 3
+        end_match = _URL_AUTH_END.search(text, start)
+        end = end_match.start() if end_match else n
+        if idx > 0 and (text[idx - 1].isalnum() or text[idx - 1] == "_"):
+            authority = text[start:end]
+            at = authority.rfind("@")
+            if at >= 2 and ":" in authority[1 : at - 1]:
+                return True
+        pos = end - 1 if end > start + 1 else start
 
 
 def _tokens(text: str) -> List[str]:
