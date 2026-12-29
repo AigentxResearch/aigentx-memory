@@ -6,6 +6,7 @@ class MixedCapture(ProviderCase):
         for i, (fact, questions) in enumerate((
             ("I prefer dark mode", ". What other options are available?"),
             ("I prefer light mode", ". What other themes are available?"),
+            ("I prefer light mode", ". What other themes are available for my editor?"),
             ("I prefer detailed replies", ". What other styles are available?"),
             ("I prefer concise replies", ". How can I configure this?"),
             ("mn apna app aisa banana chahta hu ki agar device badle to theme rahe",
@@ -18,6 +19,28 @@ class MixedCapture(ProviderCase):
                 self.p.on_turn_start(1, text)
                 self.p.sync_turn(text, "")
                 self.assertEqual([row["text"] for row in self.items()], [fact])
+
+    def test_qualified_statement_is_not_durable(self):
+        advice = ", iske alwa aur kya options hain?"
+        goal = "mn apna plugin banana chahta hu"
+        for i, (fact, tail) in enumerate((
+            ("mn apna app aisa banana chahta hu ki agar device badle to theme rahe",
+             ", iske alwa aur kya options hain agar offline ho?"),
+            ("I prefer dark mode", ". What else is available for a week?"),
+            ("I prefer dark mode", ". What else is available for a demo?"),
+            *((f"{goal} {suffix}", advice) for suffix in (
+                "for a week", "for 2 days", "filhaal", "ek din ke liye", "for demos",
+                "jab free ho", "when free", "ya phir bot", "for three hours")),
+            *((f"mn apna plugin {prefix} banana chahta hu", advice) for prefix in (
+                "ek hafte ke liye", "demo ke liye", "test ke liye", "temp branch me", "shayd")),
+        )):
+            with self.subTest(fact=fact, tail=tail):
+                self.open(agent_workspace=f"qualified{i}")
+                self.p.on_turn_start(i, fact + tail)
+                self.p.sync_turn(fact + tail, "")
+                self.assertFalse(self.items())
+                self.assertNotIn("id", self.call("remember", text=fact))
+                self.assertFalse(self.items())
 
     def test_tool_is_limited_to_the_statement(self):
         fact = "I prefer light mode"

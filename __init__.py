@@ -292,11 +292,12 @@ def _mixed_statement(text):
     # Don't detach a qualification, retraction, or request about storage.
     if re.search(r"\b(?:if|unless|only|not|never|actually|instead|unsure|guess|might|"
                  r"suppose|imagine|example|hypothetical|remember|save|forget|store|private|"
-                 r"temporary|session|just|trial|testing|until|sometimes|"
-                 r"tonight|today|tomorrow|right +now|for +now|temporarily|"
+                 r"temp|temporary|session|just|trials?|tests?|testing|demos?|until|sometimes|"
+                 r"tonight|today|tomorrow|right +now|temporarily|when|jab|"
                  r"(?:this|next) +(?:time|morning|afternoon|evening|week|month)|"
-                 r"for +(?:a|one) +day|one[ -]+off|"
-                 r"mat|mt|nahi|nhi|sirf|abhi|aaj|kal|yaad|shayad)\b", text, re.I):
+                 r"for +now|minutes?|hours?|days?|weeks?|months?|years?|weekends?|"
+                 r"one[ -]+off|ke[ -]+li(?:ye|e)|filhaa?l|ya|or|"
+                 r"mat|mt|nahi|nhi|sirf|abhi|aaj|kal|yaad|shay[ae]?d)\b", text, re.I):
         return ''
     match = re.fullmatch(
         r"(?P<fact>I prefer (?:(?:dark|light) mode|(?:concise|detailed) replies)|"
@@ -309,7 +310,9 @@ def _mixed_statement(text):
     if re.search(r'\b(?:what|why|how|whether|kya|kaise|kab)\b', fact, re.I):
         return ''
     # Preserve a condition inside a stated design goal, never detach it.
-    if re.search(r'\bagar\b', text, re.I) and not re.search(
+    if re.search(r'\bagar\b', match['tail'], re.I):
+        return ''
+    if re.search(r'\bagar\b', fact, re.I) and not re.search(
             r'\bchaht[ai] (?:hu|hun|hoon) ki\b.*\bagar\b.+\bto\b', fact, re.I):
         return ''
     for question in match['tail'][:-1].split('?'):
