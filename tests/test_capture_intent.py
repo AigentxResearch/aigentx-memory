@@ -231,3 +231,40 @@ class CaptureIntent(ProviderCase):
                     self.p.on_turn_start(2, f'Remember my app is named "{title}".')
                     res = self.call('remember', text=f'My app is named {title}')
                     self.assertIn('id', res, title)
+
+    def test_polite_requests_url_queries_and_hinglish_action_negation(self):
+        for mode in ('smart', 'manual'):
+            for i, turn in enumerate((
+                'Hey, can you remember my theme is solarized?',
+                'Please, could you remember my theme is dark?',
+                'Remember my API docs URL is https://example.com/search?q=docs',
+            )):
+                with self.subTest(mode=mode, turn=turn):
+                    self.open(agent_workspace=f'polite-{mode}-{i}', mode=mode)
+                    self.p.on_turn_start(1, turn)
+                    self.assertIn('id', self.call('remember', text=turn))
+        self.open(agent_workspace='hinglish-notify', mode='smart')
+        self.p.on_turn_start(1, 'Yaad rakho mujhe notification mat bhejna')
+        self.assertIn('id', self.call('remember', text='Mujhe notification mat bhejna'))
+        self.p.on_turn_start(2, 'Isko yaad mat rakhna')
+        self.assertEqual(self.call('remember', text='Should block').get('error'), 'capture_blocked')
+
+    def test_multimodal_single_newline_sync_turn_and_nfc_native_mirror(self):
+        import unicodedata
+
+        self.open(agent_workspace='mm-sync', mode='smart')
+        self.p.on_turn_start(1, 'Remember I prefer cyan\nfor charts')
+        self.p.sync_turn('Remember I prefer cyan\nfor charts', 'Noted.', session_id='one')
+        self.assertEqual([r['text'] for r in self.items()], ['Remember I prefer cyan for charts'])
+        self.p.on_turn_start(2, 'My plan is A.\nSave mat karo')
+        self.p.sync_turn('My plan is A.\nSave mat karo', '', session_id='one')
+        self.assertEqual(len(self.items()), 1)
+
+        # NFD on disk, NFC in notification.
+        mem_dir = self.home / 'memories'
+        mem_dir.mkdir(exist_ok=True)
+        entry_nfc = 'User prefers café au lait'
+        (mem_dir / 'USER.md').write_text(unicodedata.normalize('NFD', entry_nfc), encoding='utf-8')
+        self.p.on_turn_start(3, 'Note my coffee')
+        self.p.on_memory_write('add', 'user', entry_nfc, {'scope_version': 'v1'})
+        self.assertIn(entry_nfc, [r['text'] for r in self.items()])
