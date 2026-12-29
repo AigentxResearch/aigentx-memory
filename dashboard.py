@@ -10,6 +10,14 @@ from pathlib import Path
 
 
 _SCOPE_HINT = "Select the owning scope with --workspace or --global."
+_MISSING_HINT = "Fact ID not found."
+
+
+def _not_found_hint(provider, fid):
+    exists = provider._conn.execute(
+        "SELECT 1 FROM facts WHERE id=?", (fid,)
+    ).fetchone()
+    return _SCOPE_HINT if exists else _MISSING_HINT
 
 
 def main():
@@ -102,7 +110,7 @@ def main():
         elif a.action == "edit":
             history = json.loads(p.handle_tool_call("aigentx_history", {"id": a.id}))
             if history.get("error") == "not_found":
-                parser.error(_SCOPE_HINT)
+                parser.error(_not_found_hint(p, a.id))
             old = history.get("results", [])
             item = next((v for v in old if v["id"] == a.id and v.get("key") and v.get("scope") == p.scope), None)
             if any(v.get("protected") and v["id"] == a.id for v in old):
@@ -150,7 +158,7 @@ def main():
                     "For CLI sessions that supplied only the generic workspace, try --workspace hermes."
                 )
         if result.get("error") == "not_found":
-            result["hint"] = _SCOPE_HINT
+            result["hint"] = _not_found_hint(p, a.id)
         print(json.dumps(result, indent=2, ensure_ascii=True))
         if "error" in result:
             raise SystemExit(1)

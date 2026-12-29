@@ -132,3 +132,44 @@ class Storage(ProviderCase):
             )
         self.assertTrue(self.items()[0].get("protected"))
         self.assertFalse(self.p.prefetch("Legacy synthetic note"))
+
+    def test_settings_bom_and_null_project_and_non_str_turn(self):
+        s = self.home / "aigentx-settings.json"
+        s.write_bytes(b"\xef\xbb\xbf" + b'{"mode":"smart","project":null}')
+        self.open()
+        self.assertEqual(self.p.mode, "smart")
+        self.assertIsNone(self.p.settings_error)
+        self.p.on_turn_start(1, [{"type": "text", "text": "hello"}])
+        self.assertEqual(
+            self.call("remember", text="Blocked non-str turn").get("error"),
+            "capture_blocked",
+        )
+
+    def test_nul_rejected_restore_secret_blocked_and_review_preserved(self):
+        self.assertEqual(
+            self.call("remember", text="hello\x00world").get("error"), "invalid_fact"
+        )
+        r1 = self.call("remember", text="Atlas port 8080", key="atlas.port", review_days=30)
+        due = self.items()[0]["review_at"]
+        r2 = self.call("remember", text="Atlas port 9090", key="atlas.port")
+        self.assertEqual(
+            self.call("history", id=r2["id"])["results"][0]["review_at"], due
+        )
+        with self.p._conn as db:
+            db.execute("UPDATE facts SET text='api_key=sk-oldlegacy12345' WHERE id=?", (r1["id"],))
+        self.p.on_turn_start(2, f"Restore #{r1['id']}")
+        self.assertEqual(
+            self.call("restore", id=r1["id"]).get("error"), "secret_refused"
+        )
+        self.assertEqual(self.items()[0]["id"], r2["id"])
+
+    def test_project_forget_global_includes_hint(self):
+        gid = self.save("Global theme is dark", key="ui.theme")
+        self.open(agent_workspace="/tmp/proj-alpha")
+        self.p.on_turn_start(1, f"Forget #{gid}")
+        res = self.call("forget", id=gid)
+        self.assertEqual(res.get("error"), "not_found")
+        self.assertIn("global scope", res.get("hint", ""))
+        self.assertEqual(
+            self.p.purge(9999, confirm="PURGE 9999"), {"error": "not_found"}
+        )
