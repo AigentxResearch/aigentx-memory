@@ -55,7 +55,7 @@ _REDACTED_SECRET_RE = re.compile(
     r"hsk-[A-Za-z0-9]{2}|mem0_[A-Za-z0-9]|brv_[A-Za-z0-9]{2}|xai-[A-Za-z0-9]{2}|"
     r"ntn_[A-Za-z0-9]{2}|fw-[A-Za-z0-9]{3}|fw_[A-Za-z0-9]{3}|fpk_[A-Za-z0-9]{2})"
     r"\.\.\.[A-Za-z0-9_\-+=]{2,}|"
-    r"github\.\.\.[A-Za-z0-9_\-+=]{4}(?![A-Za-z0-9_\-+=])|"
+    r"(?:github|retain)\.\.\.[A-Za-z0-9_\-+=]{4}(?![A-Za-z0-9_\-+=])|"
     r"(?:gh[pousr]_|github_pat_|glpat-|xox[baprsce]-|AKIA|hf_|gsk_|whsec_|npm_|AIza|[rs]k_(?:live|test)_|SG\.|ya29\.|AQ\.|retaindb_)"
     r"[A-Za-z0-9_\-.]{0,10}\.\.\.[A-Za-z0-9_\-+=]{2,})|"
     r"\b(?:Authorization|Proxy-Authorization)\s*:\s*(?:Bearer|Basic|Token)\s+(?:\*{3,}|\[redacted\]|[A-Za-z0-9_\-.+/=]{2,}\.\.\.[A-Za-z0-9_\-+=]{2,})|"

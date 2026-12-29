@@ -41,11 +41,14 @@ class Lifecycle(ProviderCase):
             'Remember my Stripe key is rk_liv...ijkl',
             'Remember my github key is ghp_12...mnop',
             'Remember my github key is github...lmno',
+            'Remember my RetainDB key is retain...1234',
             'Remember sk-pro...1234',
             'Remember sk_liv...1234',
             'Remember sk_tes...1234',
             'Remember rk_liv...1234',
             'Remember github...lmno',
+            'Remember retain...1234',
+            'Remember retain...abcd',
             'Remember Bearer [redacted]',
             'Remember Bearer ***',
             'Remember Bearer abcdef...1234',
@@ -68,6 +71,7 @@ class Lifecycle(ProviderCase):
             'Remember my quote is To be... or not to be',
             'Remember my desk-lamp...works fine',
             'Remember I check github... and gitlab daily',
+            'Remember we retain... for 7 days',
         )
         for i, text in enumerate(allowed):
             with self.subTest(allowed=text):
