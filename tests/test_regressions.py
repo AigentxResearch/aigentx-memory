@@ -32,6 +32,82 @@ class ProviderCase(unittest.TestCase):
 
 
 class Regression(ProviderCase):
+    def test_primary_equivalent_spelling_survives_reopen(self):
+        directory = self.home / "memories"
+        directory.mkdir()
+        text = "Cobalt lamp"
+        for target in ("user", "memory"):
+            self.p.on_memory_write("add", target, text)
+        (directory / "USER.md").write_text("Cobalt  LAMP", encoding="utf-8")
+        (directory / "MEMORY.md").write_text(text, encoding="utf-8")
+        self.open()
+        self.p.on_memory_write("remove", "memory", text)
+        self.assertEqual([r["kind"] for r in self.items()], ["user_profile"])
+
+    def test_secondary_equivalent_spelling_survives_reopen(self):
+        directory = self.home / "memories"
+        directory.mkdir()
+        for target, text in (("user", "Cobalt lamp"), ("memory", "Cobalt  LAMP")):
+            (directory / (target.upper() + ".md")).write_text(text, encoding="utf-8")
+            self.p.on_memory_write("add", target, text)
+        self.open()
+        self.p.on_memory_write("remove", "user", "Cobalt lamp")
+        self.assertEqual([r["kind"] for r in self.items()], ["memory_note"])
+        self.p.on_memory_write("remove", "memory", "Cobalt  LAMP")
+        self.assertFalse(self.items())
+
+    def test_primary_origin_removed_while_closed_with_equivalent_secondary(self):
+        directory = self.home / "memories"
+        directory.mkdir()
+        for target, text in (("user", "Cobalt lamp"), ("memory", "Cobalt  LAMP")):
+            (directory / (target.upper() + ".md")).write_text(text, encoding="utf-8")
+            self.p.on_memory_write("add", target, text, {"scope_version": "v1"})
+        self.p.shutdown()
+        (directory / "USER.md").write_text("", encoding="utf-8")
+        self.open()
+        with self.subTest(stage="reopen"):
+            self.assertEqual([r["kind"] for r in self.items()], ["memory_note"])
+
+        (directory / "MEMORY.md").write_text("", encoding="utf-8")
+        self.p.on_memory_write("remove", "memory", "Cobalt  LAMP", {"scope_version": "v2"})
+        self.assertFalse(self.items())
+        self.assertIsNone(self.p._conn.execute("SELECT 1 FROM facts_fts").fetchone())
+        self.assertFalse(self.p.prefetch("Cobalt"))
+
+    def test_legacy_origin_requires_exact_secondary_entry(self):
+        directory = self.home / "memories"
+        directory.mkdir()
+        (directory / "USER.md").write_text("Cobalt lamp", encoding="utf-8")
+        (directory / "MEMORY.md").write_text("Cobalt  LAMP", encoding="utf-8")
+        self.p.on_memory_write("add", "user", "Cobalt lamp")
+        self.p.shutdown()
+        self.open()
+        (directory / "USER.md").write_text("", encoding="utf-8")
+        self.p.on_memory_write("remove", "user", "Cobalt lamp", {"scope_version": "v2"})
+        self.assertFalse(self.items())
+
+    def test_secondary_origin_removed_while_closed(self):
+        directory = self.home / "memories"
+        directory.mkdir()
+        for first, second in (("user", "memory"), ("memory", "user")):
+            with self.subTest(first=first):
+                self.open(agent_workspace=first)
+                text = f"Cobalt {first} note"
+                primary = directory / (first.upper() + ".md")
+                secondary = directory / (second.upper() + ".md")
+                for path in (primary, secondary):
+                    path.write_text(text, encoding="utf-8")
+                for target in (first, second):
+                    self.p.on_memory_write("add", target, text)
+                self.p.shutdown()
+                secondary.write_text("Unrelated", encoding="utf-8")
+                self.open(agent_workspace=first)
+                self.assertEqual([r["text"] for r in self.items()], [text])
+                primary.write_text("", encoding="utf-8")
+                self.p.on_memory_write("remove", first, text, {"scope_version": "v2"})
+                self.assertFalse(self.items())
+                self.assertFalse(self.p.prefetch("Cobalt"))
+
     def test_versioned_native_reversed_replace(self):
         directory = self.home / "memories"
         directory.mkdir(exist_ok=True)

@@ -112,7 +112,7 @@ Optional profile file `aigentx-settings.json` next to the database: `{"mode":"sm
 
 ## Scopes and versions
 
-An explicit workspace name identifies a project. When Hermes passes its generic `hermes` name or no name, the normalized working directory takes precedence, followed by the optional `project` setting. A caller sending just `hermes` still uses the shared legacy bucket. With no identity at all, writes are global. Projects can read global facts but can only change their own. Use separate profiles when a client cannot supply a distinct directory or workspace. Project filters are not a security sandbox.
+An explicit workspace name identifies a project. When Hermes passes its generic `hermes` name or no name, the normalized working directory takes precedence, followed by the optional `project` setting. A blank or whitespace-only `project` counts as unset; existing facts are not moved. A caller sending just `hermes` still uses the shared legacy bucket. With no identity at all, writes are global. Projects can read global facts but can only change their own. Use separate profiles when a client cannot supply a distinct directory or workspace. Project filters are not a security sandbox.
 
 **Hermes 1.1.1 CLI:** A `chat -q` session using the sessions-only gateway can supply just `hermes`, even when `--in` changes the launch directory. If a directory lookup looks empty, run `python dashboard.py --home /path/to/profile scopes`, then `python dashboard.py --home /path/to/profile --workspace hermes health` to check the shared bucket. This selects existing data; it does not move facts or separate projects.
 

@@ -914,6 +914,8 @@ class AigentxMemoryProvider(MemoryProvider):
                 project = ""
             if not isinstance(project, str):
                 raise ValueError
+            if not project.strip():
+                project = ""
             self.mode = mode.strip().lower()
         except (OSError, ValueError):
             settings = {}
@@ -1259,6 +1261,7 @@ class AigentxMemoryProvider(MemoryProvider):
     def shutdown(self) -> None:
         with getattr(self, "_lock", threading.RLock()):
             self._db_path = None
+            self.settings_error = None
             self._init_error = None
             self._last_prefetch_count = 0
             conn = getattr(self, "_conn", None)
@@ -2169,8 +2172,8 @@ class AigentxMemoryProvider(MemoryProvider):
 
     def _reconcile_legacy_origins(self, db):
         # Runs inside initialize's BEGIN IMMEDIATE transaction. Only rows
-        # that are already active builtin mirrors are touched, and only
-        # when the other native target demonstrably still holds the text.
+        # that are already active builtin mirrors are touched. Reconcile
+        # recorded origins only with evidence from readable native files.
         # Legacy rows have no second origin; rows already reconciled by an
         # earlier candidate may carry one. In both cases, if the primary
         # origin is positively confirmed absent (its native file could be
@@ -2194,6 +2197,12 @@ class AigentxMemoryProvider(MemoryProvider):
             "memory_note": ("user", "user_profile"),
         }
         targets = {"user_profile": "user", "memory_note": "memory"}
+        # Two notifications may share a row despite case/spacing differences.
+        # Only use canonical equality to retain origins already recorded.
+        known = {
+            target: {_canonical(entry) for entry in values}
+            for target, values in entries.items() if values is not None
+        }
         for fid, kind, other_kind, text in rows:
             other_target, expected_other = kinds[kind]
             if other_kind is not None and other_kind != expected_other:
@@ -2202,10 +2211,19 @@ class AigentxMemoryProvider(MemoryProvider):
                 "NFC", (text or "").strip().replace("\r\n", "\n").replace("\r", "\n")
             )
             other_entries = entries[other_target]
-            if other_entries is None or stripped not in other_entries:
+            if other_entries is None:
                 continue
-            primary_entries = entries[targets[kind]]
-            if primary_entries is not None and stripped not in primary_entries:
+            primary = targets[kind]
+            key = _canonical(stripped)
+            primary_absent = entries[primary] is not None and key not in known[primary]
+            other_present = (
+                key in known[other_target] if other_kind else stripped in other_entries
+            )
+            if not other_present:
+                if other_kind and not primary_absent:
+                    db.execute("UPDATE facts SET other_builtin_kind=NULL WHERE id=?", (fid,))
+                continue
+            if primary_absent:
                 db.execute(
                     "UPDATE facts SET kind=?,other_builtin_kind=NULL WHERE id=?",
                     (other_kind or expected_other, fid),
