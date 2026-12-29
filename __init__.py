@@ -1866,46 +1866,29 @@ class AigentxMemoryProvider(MemoryProvider):
                 body = " ".join([f["text"], *f["tags"], *es])
                 common = words.intersection(_search_terms(_tokens(body)))
                 specific = common - _GENERIC_TOKENS
-                # Two overlapping pairs can be just one shared prefix. For
-                # pair-only matches require a whole segmented phrase on at
-                # least one side, not merely several windows into a prefix.
-                if not entity and len(specific) > 1 and all(
+                # Apply the same whole-pair test whether one or several pairs
+                # match. Overlapping windows into a longer compound are weak
+                # evidence unless a whole longer phrase also matches.
+                if not entity and specific and all(
                     len(w) == 2 and _HAN_PAIR.match(w) for w in specific
                 ):
-                    left, right = (_HAN_FILLER.sub(' ', s) for s in (query, body))
+                    left, right = (_HAN_FILLER.sub(" ", s) for s in (query, body))
+                    # Check raw words first: 吧 can be part of 网吧 or 酒吧.
+                    normalized = [re.sub(r"[吗呢吧啊]+", " ", s) for s in (left, right)]
                     has_whole_pair = any(
-                        not _HAN_FILLER.fullmatch(term)
-                        and re.search(
-                            rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])",
-                            query,
+                        not _HAN_FILLER.fullmatch(term) and all(
+                            re.search(rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])", s)
+                            for s in segments
                         )
-                        and re.search(
-                            rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])",
-                            body,
-                        )
+                        for segments in ((query, body), normalized)
                         for term in specific
                     )
-                    if not has_whole_pair and not any(
+                    if not has_whole_pair and (len(specific) == 1 or not any(
                         run in other
                         for source, other in ((left, right), (right, left))
                         for run in re.findall(r'[\u3400-\u9fff]{3,}', source)
-                    ):
+                    )):
                         continue
-                # A lone pair inside two longer compounds is weak evidence.
-                # A complete Han run delimited by kana or stripped filler words
-                # (e.g. 朝食 or 红色 after 喜欢 / before 吗) can stand alone.
-                if len(specific) == 1 and not entity:
-                    term = next(iter(specific))
-                    if len(term) == 2 and _HAN_PAIR.match(term):
-                        left, right = (
-                            re.sub(r"[吗呢吧啊]+", " ", _HAN_FILLER.sub(" ", s))
-                            for s in (query, body)
-                        )
-                        boundary = rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])"
-                        if _HAN_FILLER.fullmatch(term) or not (
-                            re.search(boundary, left) and re.search(boundary, right)
-                        ):
-                            continue
                 topical = _topics(body) & topics
                 if automatic and gate_topics and not (_topics(body) & gate_topics):
                     continue
