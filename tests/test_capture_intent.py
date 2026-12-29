@@ -259,6 +259,17 @@ class CaptureIntent(ProviderCase):
         self.p.on_turn_start(2, 'My plan is A.\nSave mat karo')
         self.p.sync_turn('My plan is A.\nSave mat karo', '', session_id='one')
         self.assertEqual(len(self.items()), 1)
+        for sep_idx, sep_turn in enumerate((
+            'Remember I prefer lime\n\nfor charts',
+            'Remember I prefer lime\n \nfor charts',
+            'Remember I prefer lime\n\t\nfor charts',
+            'Remember I prefer lime\n  \t \nfor charts',
+            'Remember I prefer lime\r\n \r\nfor charts',
+        )):
+            with self.subTest(sep_idx=sep_idx, turn=sep_turn):
+                self.p.on_turn_start(10 + sep_idx, sep_turn)
+                self.p.sync_turn(sep_turn, '', session_id='one')
+                self.assertEqual(len(self.items()), 1)
 
         # NFD on disk, NFC in notification.
         mem_dir = self.home / 'memories'

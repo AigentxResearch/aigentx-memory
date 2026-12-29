@@ -1866,7 +1866,7 @@ class AigentxMemoryProvider(MemoryProvider):
             ):
                 return
             if (
-                "\n\n" in text
+                re.search(r"\n[^\S\n]*\n", text)
                 or re.search(r"[.!?。！।]\s*\n|\n\s*(?:[-*#>]|\d+\.)", text)
             ):
                 return
