@@ -33,10 +33,16 @@ _SECRET_RE = re.compile(
     # ordinary sentences; "password hunter2xyz99" is a leaked secret.
     r"api[_ \-]?key\s+(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{12,}|"
     r"(?:password|passwd)\s+(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{8,}|secret\s*[:=]\s*\S+|"
-    r"sk-[A-Za-z0-9_\-]{8,}|BEGIN [A-Z ]*PRIVATE KEY|ssh-rsa AAAA|"
+    r"sk-[A-Za-z0-9_\-]{8,}|BEGIN [A-Z ]*PRIVATE KEY|ssh-(?:rsa|ed25519|ecdsa)\s+AAAA|"
     r"AIza[0-9A-Za-z_\-]{10,}|AKIA[0-9A-Z]{16}|"
     r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprsce]-[A-Za-z0-9\-]{10,}|"
-    r"Bearer\s+[A-Za-z0-9_\-\.=]{10,}|"
+    r"Bearer(?:\s*[:=]\s*|\s+)[A-Za-z0-9_\-\.=]{10,}|"
+    r"Authorization\s*:\s*Basic\s+[A-Za-z0-9+/=]{8,}|"
+    r"(?-i:\bBasic\s+(?=[A-Za-z0-9+/=]*=)[A-Za-z0-9+/=]{16,}(?<==)|\bBasic\s+(?=[A-Za-z0-9+/]*[0-9])(?=[A-Za-z0-9+/]*[A-Z])(?=[A-Za-z0-9+/]*[a-z])[A-Za-z0-9+/=]{16,})|"
+    r"\b(?:set-)?cookie\s*:\s*[^\s;]+=\S+|"
+    r"https://hooks\.slack\.com/services/[A-Za-z0-9_/-]{20,}|"
+    r"\b[MN][A-Za-z0-9_-]{23,28}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,40}\b|"
+    r"\bmy\s+secret\s+word\s+(?:is|hai)\s+\S+|"
     r"eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,})",
     re.IGNORECASE,
 )
@@ -205,6 +211,7 @@ class _Turn(NamedTuple):
     saved: threading.Event
     message_key: str = ""
     ambiguous: bool = False
+    blocked_reason: str = ""
 
 
 _LOCAL_REQUEST = re.compile(
@@ -307,14 +314,41 @@ _TRIGGER = re.compile(
     re.I,
 )
 _RISK = re.compile(
-    r"\b(?:phone|mobile|contact|whatsapp|aadhaar|ssn)(?:\s+(?:no|number))?\s*(?:is|hai|:|=)?\s*\+?\d[\d ().-]{6,}\d|"
+    r"\b(?:phone|mobile|contact|whatsapp|aadhaar|ssn)(?:\s+(?:no|number))?\s*(?:is|hai|:|=)?\s*(?!(?:19|20)\d{2}-\d{2}-\d{2}\b)\+?\d[\d ().-]{6,}\d|"
     r"\b(?:passphrase|token|otp|pin|auth[_ -]?key|pwd|private[_ -]?key|recovery[_ -]?code)\s*[:=]\s*\S+|"
     r"\b(?:password|passwd|api[_ -]?key|secret|token|pin|otp)\s+(?:is|hai)\s+\S+|"
-    r"\b\d{7,11}:[\w-]{25,}|\b(?:\d[ -]?){13,19}\b|\b[\w.+-]+@[\w.-]+\.\w+|"
+    r"\b\d{7,11}:[\w-]{25,}|\b(?:\d[ -]?){13,19}\b|"
     r"\b(?:ssn|aadhaar|passport number|credit card number)\b",
     re.I,
 )
-_URL_AUTH_END = re.compile(r"[/\s]")
+_EMAIL_LOCAL_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._+-")
+_EMAIL_DOMAIN_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")
+
+
+def _has_email_address(text: str) -> bool:
+    """Linear-time email check requiring an alphabetic TLD (skips pkg@1.2.3)."""
+    n = len(text)
+    pos = 0
+    while True:
+        at = text.find("@", pos)
+        if at < 0:
+            return False
+        if at > 0 and text[at - 1] in _EMAIL_LOCAL_CHARS:
+            right = at + 1
+            while right < n and text[right] in _EMAIL_DOMAIN_CHARS:
+                right += 1
+            domain = text[at + 1 : right].rstrip(".")
+            dot = domain.rfind(".")
+            if dot > 0:
+                tld = domain[dot + 1 :]
+                if len(tld) >= 2 and tld.isascii() and tld.isalpha():
+                    return True
+            pos = right if right > at + 1 else at + 1
+        else:
+            pos = at + 1
+
+
+_URL_AUTH_END = re.compile(r"[/?#\s]")
 
 
 def _has_url_credential(text: str) -> bool:
@@ -533,7 +567,7 @@ def _as_json_list(raw: Any) -> List[str]:
 
 
 _SENSITIVE_FIELD = re.compile(
-    r"""(?ix)\b(?:api[_ -]?key|aws[_ -]?secret[_ -]?access[_ -]?key|password|passwd|pwd|db[_ -]?pass|secret|client[_ -]?secret|"""
+    r"""(?ix)\b(?:api[_ -]?key|aws[_ -]?secret[_ -]?access[_ -]?key|signing[_ -]?key|password|passwd|pwd|db[_ -]?pass|secret|client[_ -]?secret|"""
     r"""(?:access[_ -]?|refresh[_ -]?|auth[_ -]?|bot[_ -]?|session[_ -]?|bearer[_ -]?|id[_ -]?|csrf[_ -]?)?token|"""
     r"""passphrase|pin|otp|private[_ -]?key)"""
     r"""\b["']?\s*[:=]\s*\S|"""
@@ -578,18 +612,25 @@ def _contains_secret(text: str) -> bool:
     ):
         return False
     normalized = re.sub(
-        r"\b(?:api[_ -]?key|token|secret) is (?:(?:stored|kept) in (?:a |the )?(?:vault|password manager)|"
+        r"\b(?:api[_ -]?key|password|token|secret) is (?:(?:stored|kept) in (?:a |the )?(?:vault|password manager|bitwarden|1password|lastpass|keychain)|"
         r"(?:rotated|refreshed|renewed|changed|updated|generated) (?:automatically|daily|weekly|every (?:hour|day|week|month))|"
         r"rotated on (?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays|weekdays|weekends)|"
-        r"valid for \d+ (?:seconds?|minutes?|hours?|days?|weeks?|months?))"
-        r"(?=[. !]*$)",
+        r"valid for \d+ (?:seconds?|minutes?|hours?|days?|weeks?|months?)|"
+        r"(?:missing|expired)(?=\s+in\s+[a-z][a-z-]*|[.!?;,\n]|$))"
+        r"(?=\s+in\s+[a-z][a-z-]*|[.!?;,\n]|$)",
         "credential policy",
         normalized,
         flags=re.I,
     )
     normalized = re.sub(
-        r"\bpassword is required for (?:[a-z][a-z-]*\s+){0,2}"
-        r"(?:login|sign-in|signin|access|authentication)(?=[. !]*$)",
+        r"\b(?:password|otp) is required for (?:[a-z][a-z-]*\s+){0,2}"
+        r"(?:login|sign-in|signin|access|authentication)(?=[.!?;,\n]|$)",
+        "credential policy",
+        normalized,
+        flags=re.I,
+    )
+    normalized = re.sub(
+        r"\bpin is enabled(?:\s+on\s+(?:my|the)\s+[a-z][a-z-]*)?(?=[.!?;,\n]|$)",
         "credential policy",
         normalized,
         flags=re.I,
@@ -617,6 +658,7 @@ def _contains_secret(text: str) -> bool:
         or _has_prefixed_token_field(normalized)
         or _SECRET_RE.search(normalized)
         or _RISK.search(normalized)
+        or _has_email_address(normalized)
         or _has_url_credential(normalized)
     )
 
@@ -1147,6 +1189,7 @@ class AigentxMemoryProvider(MemoryProvider):
         targets=frozenset(),
         message_key="",
         ambiguous=False,
+        blocked_reason="",
     ):
         # MemoryManager copies the caller context into its background queue.
         # Only the saved bit is shared, and only within the original turn.
@@ -1160,6 +1203,7 @@ class AigentxMemoryProvider(MemoryProvider):
             threading.Event(),
             message_key,
             ambiguous,
+            blocked_reason,
         )
         self._turn_context.set(self._turn)
 
@@ -1174,10 +1218,17 @@ class AigentxMemoryProvider(MemoryProvider):
             if (
                 self.mode == "private"
                 or kwargs.get("author_is_bot")
-                or _contains_secret(text)
                 or _UNTRUSTED.search(text)
             ):
                 self._reset_turn(True, message_key=msg_key, ambiguous=ambiguous)
+                return
+            if _contains_secret(text):
+                self._reset_turn(
+                    True,
+                    message_key=msg_key,
+                    ambiguous=ambiguous,
+                    blocked_reason="secret",
+                )
                 return
             request = _REVISION_REQUEST.match(text)
             if request:
@@ -1232,7 +1283,12 @@ class AigentxMemoryProvider(MemoryProvider):
         if not t:
             return {"error": "empty_text"}
         if turn.blocked or self._agent_context != "primary" or _DENY.search(t):
-            return {"error": "capture_blocked"}
+            reason = (
+                "secret_refused"
+                if turn.blocked and turn.blocked_reason == "secret"
+                else "capture_blocked"
+            )
+            return {"error": reason}
         if any(
             _contains_secret(x)
             for x in [
