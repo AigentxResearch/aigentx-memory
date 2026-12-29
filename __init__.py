@@ -40,6 +40,16 @@ _SECRET_RE = re.compile(
     r"eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,})",
     re.IGNORECASE,
 )
+# Match host-redacted credential masks (e.g. "sk-pro...1234", "AKIAIO...MPLE")
+# without flagging ordinary prose ellipses like "loading...done".
+_REDACTED_SECRET_RE = re.compile(
+    r"\b(?:sk-(?:proj|ant|live|test|org|svc)?[A-Za-z0-9_\-]{0,6}\.\.\.[A-Za-z0-9_\-]{2,}|"
+    r"(?:gh[pousr]_|github_pat_|glpat-|xox[baprsce]-|AKIA|hf_|gsk_|whsec_|npm_|AIza|[rs]k_(?:live|test)_|SG\.|ya29\.|AQ\.)"
+    r"[A-Za-z0-9_\-.]{0,10}\.\.\.[A-Za-z0-9_\-]{2,})|"
+    r"\b(?:openai|anthropic|aws|stripe|github|gitlab|slack|api|secret|access|auth|private|signing)[_ -]?key"
+    r"\s+(?:is|hai)\s+(?:\*{3,}|\[redacted\]|[A-Za-z0-9_\-.]{2,}\.\.\.[A-Za-z0-9_\-]{2,})",
+    re.IGNORECASE,
+)
 
 _STOPWORDS = {
     "hai",
@@ -616,6 +626,7 @@ def _contains_secret(text: str) -> bool:
         _SENSITIVE_FIELD.search(normalized)
         or _has_prefixed_token_field(normalized)
         or _SECRET_RE.search(normalized)
+        or _REDACTED_SECRET_RE.search(normalized)
         or _RISK.search(normalized)
         or _has_url_credential(normalized)
     )
@@ -1200,14 +1211,27 @@ class AigentxMemoryProvider(MemoryProvider):
 
     def on_session_switch(self, new_session_id, **kwargs):
         with self._lock:
-            self._session_chars = 0
-            self._session_id = new_session_id
+            same_session = new_session_id == self._session_id
+            previous_scope = self.scope
             if "agent_workspace" in kwargs or "cwd" in kwargs:
                 self.scope = _scope(
                     kwargs.get("agent_workspace"), kwargs.get("cwd"), self._project
                 )
-            self._reset_turn()
-            self._last_prefetch_count = 0
+            # Mid-turn context compression fires on_session_switch with the same
+            # session ID and reset=False; keep the active turn's guard and auth.
+            preserve_turn = (
+                same_session
+                and kwargs.get("reset") is False
+                and kwargs.get("reason") == "compression"
+                and self.scope == previous_scope
+            )
+            if same_session and kwargs.get("rewound") is True:
+                self._seen_turn_keys.clear()
+            self._session_id = new_session_id
+            if not preserve_turn:
+                self._session_chars = 0
+                self._reset_turn()
+                self._last_prefetch_count = 0
 
     # -- storage internals -------------------------------------------------
 
