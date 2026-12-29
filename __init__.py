@@ -1572,9 +1572,10 @@ class AigentxMemoryProvider(MemoryProvider):
                     if key
                     else [self._fact_dict(row)],
                 }
+            ctx_turn = self._turn_context.get()
             if (
                 self._agent_context != "primary"
-                or self._turn_context.get() is not self._turn
+                or (ctx_turn is not None and ctx_turn is not self._turn)
                 or action != self._turn.action
                 or fid not in self._turn.targets
             ):
