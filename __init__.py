@@ -205,6 +205,7 @@ class _Turn(NamedTuple):
     saved: threading.Event
     message_key: str = ""
     ambiguous: bool = False
+    statement: str = ""
 
 
 _LOCAL_REQUEST = re.compile(
@@ -282,6 +283,41 @@ def _literal_values(text, request):
         parts.extend((context, value))
         end = match.end()
     return ''.join(parts) + text[end:]
+
+
+def _mixed_statement(text):
+    """Recognize a single first-person statement before separate advice questions."""
+    if len(text) > 500 or not text.endswith('?') or _UNCERTAIN.search(text):
+        return ''
+    # Don't detach a qualification, retraction, or request about storage.
+    if re.search(r"\b(?:if|unless|only|not|never|actually|instead|unsure|guess|might|"
+                 r"suppose|imagine|example|hypothetical|remember|save|forget|store|private|"
+                 r"temporary|session|just|trial|testing|until|sometimes|"
+                 r"tonight|today|tomorrow|right +now|for +now|temporarily|"
+                 r"(?:this|next) +(?:time|morning|afternoon|evening|week|month)|"
+                 r"for +(?:a|one) +day|one[ -]+off|"
+                 r"mat|mt|nahi|nhi|sirf|abhi|aaj|kal|yaad|shayad)\b", text, re.I):
+        return ''
+    match = re.fullmatch(
+        r"(?P<fact>I prefer (?:(?:dark|light) mode|(?:concise|detailed) replies)|"
+        r"(?:mn|main|mai|mein) (?:apna|apni|apne) (?:plugin|app|editor|project) "
+        r"[\w -]*?\bbanana chaht[ai] (?:hu|hun|hoon)\b[\w -]*?)"
+        r"(?:[.!] +|, +(?=iske (?:alwa|alawa|alava) ))(?P<tail>.+)", text, re.I)
+    if not match:
+        return ''
+    fact = match['fact'].strip()
+    if re.search(r'\b(?:what|why|how|whether|kya|kaise|kab)\b', fact, re.I):
+        return ''
+    # Preserve a condition inside a stated design goal, never detach it.
+    if re.search(r'\bagar\b', text, re.I) and not re.search(
+            r'\bchaht[ai] (?:hu|hun|hoon) ki\b.*\bagar\b.+\bto\b', fact, re.I):
+        return ''
+    for question in match['tail'][:-1].split('?'):
+        if not re.fullmatch(r'(?:what (?:other|else|are|would)|how (?:can|do|should)|'
+                            r'(?:iske (?:alwa|alawa|alava) )?(?:aur )?kya) [\w -]+',
+                            question.strip(), re.I):
+            return ''
+    return fact
 
 
 def _uncertain_capture(text):
@@ -1125,7 +1161,8 @@ class AigentxMemoryProvider(MemoryProvider):
         if self.mode == "private":
             return ""
         rule = (
-            "Smart: save durable user-stated preferences, confirmed settings and decisions via aigentx_remember without asking. "
+            "Smart: leave statements followed by questions to automatic capture; do not call remember for mixed turns. "
+            "Save durable user-stated preferences, confirmed settings and decisions via aigentx_remember without asking. "
             if self.mode == "smart"
             else "Manual: only save on an explicit request. "
         )
@@ -1147,6 +1184,7 @@ class AigentxMemoryProvider(MemoryProvider):
         targets=frozenset(),
         message_key="",
         ambiguous=False,
+        statement="",
     ):
         # MemoryManager copies the caller context into its background queue.
         # Only the saved bit is shared, and only within the original turn.
@@ -1160,6 +1198,7 @@ class AigentxMemoryProvider(MemoryProvider):
             threading.Event(),
             message_key,
             ambiguous,
+            statement,
         )
         self._turn_context.set(self._turn)
 
@@ -1192,8 +1231,10 @@ class AigentxMemoryProvider(MemoryProvider):
             manual = self.mode == "manual" and not (
                 _MANUAL_SAVE.search(text) or _LOCAL_REQUEST.match(text)
             )
+            denied = manual or _DENY.search(text)
             self._reset_turn(
-                bool(manual or _DENY.search(text) or _uncertain_capture(text)),
+                bool(denied or _uncertain_capture(text)),
+                statement=_mixed_statement(text) if self.mode == "smart" and not denied else "",
                 message_key=msg_key,
                 ambiguous=ambiguous,
             )
@@ -1210,6 +1251,13 @@ class AigentxMemoryProvider(MemoryProvider):
             self._last_prefetch_count = 0
 
     # -- storage internals -------------------------------------------------
+
+    def _save_statement(self, turn):
+        # Only the bound literal may be stored. Never lift the block on the
+        # shared turn or accept a model-provided setting, tags or trust level.
+        kind = "preference" if turn.statement.lower().startswith("i prefer ") else "fact"
+        return self._add_fact(turn.statement, kind=kind, source="user", trust=0.95,
+                              turn=turn._replace(blocked=False))
 
     def _add_fact(
         self,
@@ -1846,7 +1894,7 @@ class AigentxMemoryProvider(MemoryProvider):
                 turn is None
                 or turn.binding is not self._binding
                 or (session_id and session_id != turn.session)
-                or turn.blocked
+                or (turn.blocked and not turn.statement)
                 or turn.saved.is_set()
                 or self.mode != "smart"
                 or not text
@@ -1854,6 +1902,10 @@ class AigentxMemoryProvider(MemoryProvider):
                 or _DENY.search(text)
                 or _contains_secret(text)
             ):
+                return
+            if turn.statement:
+                if _exact_turn_key(text) == turn.message_key:
+                    self._save_statement(turn)
                 return
             localized = _LOCAL_REQUEST.match(text)
             trigger = localized or _TRIGGER.match(text)
@@ -2252,6 +2304,13 @@ class AigentxMemoryProvider(MemoryProvider):
                 turn = self._turn_context.get() or self._turn
                 if turn is not self._turn:
                     return json.dumps({"error": "stale_turn"})
+                if turn.statement:
+                    if str(args.get("text") or "").strip() != turn.statement or args.get("key"):
+                        return json.dumps({"error": "capture_blocked"})
+                    result = self._save_statement(turn)
+                    if "id" in result:
+                        turn.saved.set()
+                    return json.dumps(result, ensure_ascii=False)
                 result = self._add_fact(
                     str(args.get("text") or ""),
                     turn=turn,
