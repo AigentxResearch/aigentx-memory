@@ -193,3 +193,69 @@ class Quality(ProviderCase):
         self.assertEqual(
             self.call("recall", query="Dark theme")["results"][0]["access_count"], 1
         )
+
+    def test_email_check_is_linear_and_allows_package_versions(self):
+        import time
+
+        for benign in (
+            "We use react@18.2.0 for the frontend",
+            "Upgrade typescript@5.3.3 and vite@5.0.0",
+            "Our server runs python@3.14.10 on Linux",
+            "Install lodash@4.17.21 as a dependency",
+            "Last contact 2026-12-29 with the vendor",
+            "Check https://example.com?note=foo:bar@baz for details",
+            "API key is missing in staging",
+            "My password is stored in Bitwarden",
+            "My password is rotated weekly",
+            "OTP is required for login",
+            "PIN is enabled on my phone",
+            "The token is stored in the vault, and password is required for login.",
+            "Remember: my api key is rotated weekly. Also my token is expired.",
+            "Basic python314tutorial",
+        ):
+            with self.subTest(benign=benign):
+                self.assertFalse(ax._contains_secret(benign))
+                # URL query strings are checked separately by _uncertain_capture.
+                turn_msg = "Remember this note" if "?" in benign else benign
+                self.p.on_turn_start(1, turn_msg)
+                self.assertIn("id", self.call("remember", text=benign))
+
+        for secret in (
+            "Contact alice@example.com",
+            "Contact alice@example.com.",
+            "Contact josé@example.com",
+            "Email müller@bücher.de",
+            "Reach 用户@例子.测试",
+            "Mail имя@пример.рф",
+            "Reach राम@उदाहरण.भारत",
+            "User café.noir@example.org",
+            "Reach jose\u0301@example.com",
+            "Contact user@example.xn--p1ai",
+            "Reach contact@xn--80akhbyknj4f.xn--p1ai",
+            "Email help@example.xn--h2brj9c",
+            "Mail info@example.xn--fiqs8s",
+            "Admin ops@example.XN--VERMGENSBERATUNG-PWB",
+            "Bearer: abcdef1234567890",
+            "signing_key=SuperSecret99!",
+            "Authorization: Basic dXNlcjpwYXNz",
+            "Basic dXNlcjpwYXNzMTIzNDU2Nzg=",
+            "Cookie: session=abcdef1234567890",
+            "set-cookie: sid=abcdef1234567890",
+            "webhook_url=https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXX",
+            "Discord token MTk4NjIyNDgzNDcxOTI1MjQ4.Cl2FMQ.ZnCjm1XVW7vRze4b7Cq4se7kKWs",
+            "my secret word is xyz987654",
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeSyntheticKeyDataHere",
+            "https://foo.com?x=http://user:pass@host",
+        ):
+            with self.subTest(secret=secret):
+                self.assertTrue(ax._contains_secret(secret))
+                self.p.on_turn_start(2, secret)
+                self.assertEqual(
+                    self.call("remember", text="benign note").get("error"),
+                    "secret_refused",
+                )
+
+        for sample in ("a" + ".b" * 10000, "a.b" * 33000, "a@" * 20000, "é" + ".é" * 10000):
+            t0 = time.perf_counter()
+            self.assertFalse(ax._contains_secret(sample))
+            self.assertLess(time.perf_counter() - t0, 0.5)

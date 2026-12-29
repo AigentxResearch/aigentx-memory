@@ -64,7 +64,7 @@ class Lifecycle(ProviderCase):
                 self.open(agent_workspace=f'redacted-{i}')
                 self.p.on_turn_start(1, text)
                 self.p.sync_turn(text, 'Not saved.', session_id='one')
-                self.assertEqual(self.call('remember', text=text).get('error'), 'capture_blocked')
+                self.assertEqual(self.call('remember', text=text).get('error'), 'secret_refused')
                 self.assertEqual(self.items(), [])
         allowed = (
             'Remember my app shows loading...done',
