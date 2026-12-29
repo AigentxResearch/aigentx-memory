@@ -40,6 +40,30 @@ _SECRET_RE = re.compile(
     r"eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,})",
     re.IGNORECASE,
 )
+# Match host-redacted credential masks (e.g. "sk-pro...1234", "sk_liv...1234",
+# "github...lmno", "Bearer [redacted]") without flagging ordinary prose ellipses
+# like "loading...done".
+_REDACTED_SECRET_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(?:"
+    r"sk-(?:proj|ant|live|test|org|svc)?[A-Za-z0-9_\-]{0,6}\.\.\.[A-Za-z0-9_\-+=]{2,}|"
+    r"(?:sk_[A-Za-z0-9_]{3}|rk_(?:liv|tes)|ctx7sk|bb_liv|dop_v1|doo_v1|"
+    r"GOCSPX|eyJhbG|pk-lf-|xapp-\d|xox[a-eprs]-[A-Za-z0-9]|gAAAA[A-Za-z0-9_=-]|1//0[A-Za-z0-9_\-]{2}|"
+    r"GR1348|glagen|glsoat|glffct|glc_ey|glsa_[A-Za-z0-9]|gloas-|gldt-[A-Za-z0-9]|"
+    r"glrt-[A-Za-z0-9]|glrtr-|glcbt-|glptt-|glft-[A-Za-z0-9]|glimt-|glwt-[A-Za-z0-9]|"
+    r"pplx-[A-Za-z0-9]|fal_[A-Za-z0-9]{2}|fc-[A-Za-z0-9]{3}|r8_[A-Za-z0-9]{3}|pypi-[A-Za-z0-9]|"
+    r"am_[A-Za-z0-9]{3}|tvly-[A-Za-z0-9]|exa_[A-Za-z0-9]{2}|syt_[A-Za-z0-9]{2}|"
+    r"hsk-[A-Za-z0-9]{2}|mem0_[A-Za-z0-9]|brv_[A-Za-z0-9]{2}|xai-[A-Za-z0-9]{2}|"
+    r"ntn_[A-Za-z0-9]{2}|fw-[A-Za-z0-9]{3}|fw_[A-Za-z0-9]{3}|fpk_[A-Za-z0-9]{2})"
+    r"\.\.\.[A-Za-z0-9_\-+=]{2,}|"
+    r"(?:github|retain)\.\.\.[A-Za-z0-9_\-+=]{4}(?![A-Za-z0-9_\-+=])|"
+    r"(?:gh[pousr]_|github_pat_|glpat-|xox[baprsce]-|AKIA|hf_|gsk_|whsec_|npm_|AIza|[rs]k_(?:live|test)_|SG\.|ya29\.|AQ\.|retaindb_)"
+    r"[A-Za-z0-9_\-.]{0,10}\.\.\.[A-Za-z0-9_\-+=]{2,})|"
+    r"\b(?:Authorization|Proxy-Authorization)\s*:\s*(?:Bearer|Basic|Token)\s+(?:\*{3,}|\[redacted\]|[A-Za-z0-9_\-.+/=]{2,}\.\.\.[A-Za-z0-9_\-+=]{2,})|"
+    r"\bBearer\s+(?:\*{3,}|\[redacted\]|[A-Za-z0-9_\-.+/=]{2,}\.\.\.[A-Za-z0-9_\-+=]{2,})|"
+    r"\b(?:openai|anthropic|aws|stripe|github|gitlab|slack|api|secret|access|auth|private|signing)[_ -]?key"
+    r"\s+(?:is|hai)\s+(?:\*{3,}|\[redacted\]|[A-Za-z0-9_\-.]{2,}\.\.\.[A-Za-z0-9_\-]{2,})",
+    re.IGNORECASE,
+)
 
 _STOPWORDS = {
     "hai",
@@ -616,6 +640,7 @@ def _contains_secret(text: str) -> bool:
         _SENSITIVE_FIELD.search(normalized)
         or _has_prefixed_token_field(normalized)
         or _SECRET_RE.search(normalized)
+        or _REDACTED_SECRET_RE.search(normalized)
         or _RISK.search(normalized)
         or _has_url_credential(normalized)
     )
@@ -1200,14 +1225,27 @@ class AigentxMemoryProvider(MemoryProvider):
 
     def on_session_switch(self, new_session_id, **kwargs):
         with self._lock:
-            self._session_chars = 0
-            self._session_id = new_session_id
+            same_session = new_session_id == self._session_id
+            previous_scope = self.scope
             if "agent_workspace" in kwargs or "cwd" in kwargs:
                 self.scope = _scope(
                     kwargs.get("agent_workspace"), kwargs.get("cwd"), self._project
                 )
-            self._reset_turn()
-            self._last_prefetch_count = 0
+            # Mid-turn context compression fires on_session_switch with the same
+            # session ID and reset=False; keep the active turn's guard and auth.
+            preserve_turn = (
+                same_session
+                and kwargs.get("reset") is False
+                and kwargs.get("reason") == "compression"
+                and self.scope == previous_scope
+            )
+            if same_session and kwargs.get("rewound") is True:
+                self._seen_turn_keys.clear()
+            self._session_id = new_session_id
+            if not preserve_turn:
+                self._session_chars = 0
+                self._reset_turn()
+                self._last_prefetch_count = 0
 
     # -- storage internals -------------------------------------------------
 
