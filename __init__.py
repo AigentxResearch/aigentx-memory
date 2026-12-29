@@ -344,6 +344,13 @@ def _is_email_domain_char(ch: str) -> bool:
 def _is_email_tld(tld: str) -> bool:
     if len(tld) < 2:
         return False
+    lower = tld.lower()
+    if lower.startswith("xn--"):
+        return (
+            len(lower) >= 6
+            and lower[-1] != "-"
+            and all(ch.isascii() and (ch.isalnum() or ch == "-") for ch in lower)
+        )
     has_alpha = False
     for ch in tld:
         if ch.isalpha():
