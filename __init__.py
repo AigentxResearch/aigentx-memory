@@ -370,7 +370,7 @@ _HAN_FILLER = re.compile(
     r"需要|可以|应该|必须|喜欢|什么|怎么|哪个|我的|我们|这个|那个|时间|时候"
 )
 _HAN_PAIR = re.compile(r"(?=([\u3400-\u9fff]{2}))")
-_ROMAN_VARIANTS = {"naashte": "nashte", "daftaar": "daftar"}
+_ROMAN_VARIANTS = {"naashte": "nashte", "naashta": "nashta", "daftaar": "daftar"}
 
 
 def _search_terms(tokens):
@@ -386,8 +386,10 @@ def _search_terms(tokens):
             terms.add(_ROMAN_VARIANTS[token])
         elif not token.isascii():
             # Keep matras and Arabic base letters. Strip only vowel marks,
-            # Hindi nukta and accents on Latin words, not marks globally.
+            # Hindi nukta, Arabic hamza variants, Russian yo, and Latin accents.
             fallback = re.sub(r"[\u064b-\u0652\u093c]", "", token)
+            fallback = re.sub(r"[\u0622\u0623\u0625]", "\u0627", fallback)
+            fallback = fallback.replace("\u0451", "\u0435")
             if all("LATIN" in unicodedata.name(c, "") for c in token):
                 fallback = "".join(c for c in unicodedata.normalize("NFD", token)
                                    if not unicodedata.combining(c))
@@ -435,10 +437,19 @@ _TOPICS = {
     "risk": "risk reward riskreward rr",
 }
 _ALIAS = {word: topic for topic, words in _TOPICS.items() for word in words.split()}
+# Generic prose words can still boost matching topics, but must not hard-filter
+# unrelated auto-recall facts when no stronger topic cue appears in the query.
+_WEAK_TOPIC_WORDS = frozenset(
+    {"start", "stop", "hours", "daily", "weekly", "monday", "friday", "risk"}
+)
 
 
-def _topics(text):
-    out = {_ALIAS[t] for t in _tokens(text) if t in _ALIAS}
+def _topics(text, *, strong_only=False):
+    out = {
+        _ALIAS[t]
+        for t in _tokens(text)
+        if t in _ALIAS and (not strong_only or t not in _WEAK_TOPIC_WORDS)
+    }
     if re.search(r"\b\d{1,2}(?:\.\d+)?R\b", text, re.I):
         out.add("risk")
     if re.search(r"(?:[a-zA-Z]|\.\d{1,3}|\]):\d{3,5}\b", text):
@@ -1578,6 +1589,7 @@ class AigentxMemoryProvider(MemoryProvider):
                 tokens = tokens[:24] + tokens[-24:]
             words = set(tokens) - _STOPWORDS
             topics = _topics(query)
+            gate_topics = _topics(query, strong_only=True) if automatic else set()
             if not words or (automatic and not words - _GENERIC_TOKENS):
                 return []
             expand = set(words)
@@ -1661,17 +1673,22 @@ class AigentxMemoryProvider(MemoryProvider):
                     ):
                         continue
                 # A lone pair inside two longer compounds is weak evidence.
-                # A complete Han run delimited by kana, e.g. 朝食, can stand alone.
+                # A complete Han run delimited by kana or stripped filler words
+                # (e.g. 朝食 or 红色 after 喜欢 / before 吗) can stand alone.
                 if len(specific) == 1 and not entity:
                     term = next(iter(specific))
                     if len(term) == 2 and _HAN_PAIR.match(term):
+                        left, right = (
+                            re.sub(r"[吗呢吧啊]+", " ", _HAN_FILLER.sub(" ", s))
+                            for s in (query, body)
+                        )
                         boundary = rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])"
                         if _HAN_FILLER.fullmatch(term) or not (
-                            re.search(boundary, query) and re.search(boundary, body)
+                            re.search(boundary, left) and re.search(boundary, right)
                         ):
                             continue
                 topical = _topics(body) & topics
-                if automatic and topics and not topical:
+                if automatic and gate_topics and not (_topics(body) & gate_topics):
                     continue
                 if (
                     not entity
@@ -1692,7 +1709,7 @@ class AigentxMemoryProvider(MemoryProvider):
                     continue
                 if (
                     automatic
-                    and "schedule" in topics
+                    and "schedule" in gate_topics
                     and not re.search(
                         r"\b(?:schedule|scheduler|timings?|timer|stop|weekdays|hours|noon|midnight|rollover|mon|fri|daily|scheduling|weekly|chalu|chalta|baje|cron|monday|friday|band hota)\b|\d{1,2}:\d{2}\b",
                         body,

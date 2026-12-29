@@ -137,3 +137,38 @@ class SearchTerms(ProviderCase):
         self.open(agent_workspace='han-prefix-negative')
         self.save('東京電力会社の料金です。')
         self.assertFalse(self.call('recall', query='東京電力設備')['results'])
+
+    def test_han_pair_matches_next_to_stripped_filler_and_question_particle(self):
+        fid = self.save('我喜欢红色')
+        for query in ('红色', '我喜欢红色吗'):
+            with self.subTest(query=query):
+                hits = self.call('recall', query=query)['results']
+                self.assertEqual([r['id'] for r in hits], [fid])
+                self.assertIn('我喜欢红色', self.p.prefetch(query))
+
+    def test_multilingual_variants_russian_arabic_hinglish(self):
+        for i, (text, query) in enumerate([
+            ('Я предпочитаю зелёный чай', 'зеленый'),
+            ('أفضل الشاي الأخضر', 'الاخضر'),
+            ('Mera naashta poha hai', 'nashta'),
+        ]):
+            with self.subTest(text=text, query=query):
+                self.open(agent_workspace=f'var-{i}')
+                fid = self.save(text)
+                hits = self.call('recall', query=query)['results']
+                self.assertEqual([r['id'] for r in hits], [fid])
+                self.assertIn(text, self.p.prefetch(query))
+
+    def test_auto_recall_does_not_drop_facts_on_weak_topic_words(self):
+        self.save('I prefer Python over Go for CLI tools', entities=['Python'])
+        self.save('Atlas uses PostgreSQL for billing', entities=['Atlas'])
+        self.save('I prefer spaces over tabs in code')
+        for query, expected in [
+            ('How should I start my Python CLI project?', 'Python over Go'),
+            ('I have 2 hours to debug Atlas billing', 'PostgreSQL for billing'),
+            ('On Monday I will refactor Atlas billing', 'PostgreSQL for billing'),
+            ("Let's stop using tabs in code", 'spaces over tabs'),
+            ('What is the risk of switching Atlas to Postgres?', 'PostgreSQL for billing'),
+        ]:
+            with self.subTest(query=query):
+                self.assertIn(expected, self.p.prefetch(query))
