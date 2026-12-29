@@ -115,3 +115,16 @@ class Console(ProviderCase):
             "SELECT updated_at FROM facts WHERE id=?", (fid,)
         ).fetchone()[0]
         self.assertEqual(before_ts, after_ts)
+
+    def test_missing_id_reports_not_found_instead_of_scope_hint(self):
+        err = self.cli("edit", "9999", ok=False)
+        self.assertIn("Fact ID not found.", err)
+        self.assertNotIn("Select the owning scope", err)
+        proc = subprocess.run(
+            [sys.executable, "-B", ROOT / "dashboard.py", "--home", self.home, "forget", "9999"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(json.loads(proc.stdout)["hint"], "Fact ID not found.")

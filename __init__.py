@@ -729,7 +729,7 @@ class AigentxMemoryProvider(MemoryProvider):
         self.settings_error = None
         try:
             settings = (
-                json.loads(options.read_text("utf-8")) if options.exists() else {}
+                json.loads(options.read_text("utf-8-sig")) if options.exists() else {}
             )
             if not isinstance(settings, dict) or not isinstance(
                 settings.get("auto_recall", True), bool
@@ -742,7 +742,10 @@ class AigentxMemoryProvider(MemoryProvider):
                 "private",
             ):
                 raise ValueError
-            if not isinstance(settings.get("project", ""), str):
+            project = settings.get("project")
+            if project is None:
+                project = ""
+            if not isinstance(project, str):
                 raise ValueError
             self.mode = mode.strip().lower()
         except (OSError, ValueError):
@@ -750,7 +753,7 @@ class AigentxMemoryProvider(MemoryProvider):
             self.mode = "private"
             self.settings_error = "invalid_settings"
             logger.warning("Aigentx disabled: check aigentx-settings.json")
-        self._project = settings.get("project")
+        self._project = project if not self.settings_error else None
         self._seen_turn_keys.clear()
         self.scope = _scope(
             kwargs.get("agent_workspace"), kwargs.get("cwd"), self._project
@@ -1164,6 +1167,10 @@ class AigentxMemoryProvider(MemoryProvider):
         self._turn_context.set(self._turn)
 
     def on_turn_start(self, turn_number, message, **kwargs):
+        if message is not None and not isinstance(message, str):
+            with self._lock:
+                self._reset_turn(True)
+            return
         text = (message or "").strip()
         msg_key = _exact_turn_key(text) if text else ""
         with self._lock:
@@ -1247,8 +1254,11 @@ class AigentxMemoryProvider(MemoryProvider):
         if getattr(self, "_conn", None) is None:
             return {"error": "not_initialized"}
         key = str(key or "").strip().lower() or None
+        if "\x00" in t or "\x00" in kind or "\x00" in (external_id or ""):
+            return {"error": "invalid_fact"}
         if key and (
-            _contains_secret(key)
+            "\x00" in key
+            or _contains_secret(key)
             or not re.fullmatch(r"[a-z0-9_-]+(?:\.[a-z0-9_-]+)+", key)
             or len(key) > 100
         ):
@@ -1267,7 +1277,7 @@ class AigentxMemoryProvider(MemoryProvider):
         )
         tags = sorted(set(x.strip() for x in _as_str_list(tags) if x.strip()))
         if len(ent) + len(tags) > 32 or any(
-            len(x) > 120 or _DENY.search(x) for x in ent + tags
+            "\x00" in x or len(x) > 120 or _DENY.search(x) for x in ent + tags
         ):
             return {"error": "invalid_metadata"}
         now = _now()
@@ -1292,8 +1302,8 @@ class AigentxMemoryProvider(MemoryProvider):
             if expected_id is not None:
                 if not old or old["id"] != expected_id:
                     return {"error": "setting_changed"}
-                if review_days is None:
-                    due = old["review_at"]
+            if old and review_days is None and key:
+                due = old["review_at"]
             previous_external = None
             if external_id:
                 previous_external = db.execute(
@@ -1468,6 +1478,17 @@ class AigentxMemoryProvider(MemoryProvider):
                     "SELECT * FROM facts WHERE id=? AND scope=?", (fid, self.scope)
                 ).fetchone()
             if not row:
+                if (
+                    action != "history"
+                    and self.scope != "global"
+                    and db.execute(
+                        "SELECT 1 FROM facts WHERE id=? AND scope='global'", (fid,)
+                    ).fetchone()
+                ):
+                    return {
+                        "error": "not_found",
+                        "hint": "Global facts can only be changed from global scope.",
+                    }
                 return {"error": "not_found"}
             key = row["setting"]
             if action == "history":
@@ -1501,6 +1522,8 @@ class AigentxMemoryProvider(MemoryProvider):
                 return {"id": fid, "forgotten": bool(row["active"])}
             if row["active"] or row["retired"] != "superseded" or not key:
                 return {"error": "not_restorable"}
+            if self._fact_dict(row).get("protected"):
+                return {"error": "secret_refused"}
             active = db.execute(
                 "SELECT id FROM facts WHERE scope=? AND setting=? AND active=1",
                 (self.scope, key),
