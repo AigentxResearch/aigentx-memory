@@ -325,24 +325,50 @@ _EMAIL_LOCAL_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUV
 _EMAIL_DOMAIN_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")
 
 
+def _is_email_local_char(ch: str) -> bool:
+    if ch in _EMAIL_LOCAL_CHARS:
+        return True
+    return not ch.isascii() and (
+        ch.isalnum() or ch == "_" or unicodedata.category(ch).startswith("M")
+    )
+
+
+def _is_email_domain_char(ch: str) -> bool:
+    if ch in _EMAIL_DOMAIN_CHARS:
+        return True
+    return not ch.isascii() and (
+        ch.isalnum() or ch == "_" or unicodedata.category(ch).startswith("M")
+    )
+
+
+def _is_email_tld(tld: str) -> bool:
+    if len(tld) < 2:
+        return False
+    has_alpha = False
+    for ch in tld:
+        if ch.isalpha():
+            has_alpha = True
+        elif ch.isascii() or not unicodedata.category(ch).startswith("M"):
+            return False
+    return has_alpha
+
+
 def _has_email_address(text: str) -> bool:
-    """Linear-time email check requiring an alphabetic TLD (skips pkg@1.2.3)."""
+    """Linear-time email check supporting Unicode addresses while skipping pkg@1.2.3."""
     n = len(text)
     pos = 0
     while True:
         at = text.find("@", pos)
         if at < 0:
             return False
-        if at > 0 and text[at - 1] in _EMAIL_LOCAL_CHARS:
+        if at > 0 and _is_email_local_char(text[at - 1]):
             right = at + 1
-            while right < n and text[right] in _EMAIL_DOMAIN_CHARS:
+            while right < n and _is_email_domain_char(text[right]):
                 right += 1
             domain = text[at + 1 : right].rstrip(".")
             dot = domain.rfind(".")
-            if dot > 0:
-                tld = domain[dot + 1 :]
-                if len(tld) >= 2 and tld.isascii() and tld.isalpha():
-                    return True
+            if dot > 0 and _is_email_tld(domain[dot + 1 :]):
+                return True
             pos = right if right > at + 1 else at + 1
         else:
             pos = at + 1

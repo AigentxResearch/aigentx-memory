@@ -223,6 +223,13 @@ class Quality(ProviderCase):
         for secret in (
             "Contact alice@example.com",
             "Contact alice@example.com.",
+            "Contact josé@example.com",
+            "Email müller@bücher.de",
+            "Reach 用户@例子.测试",
+            "Mail имя@пример.рф",
+            "Reach राम@उदाहरण.भारत",
+            "User café.noir@example.org",
+            "Reach jose\u0301@example.com",
             "Bearer: abcdef1234567890",
             "signing_key=SuperSecret99!",
             "Authorization: Basic dXNlcjpwYXNz",
@@ -243,7 +250,7 @@ class Quality(ProviderCase):
                     "secret_refused",
                 )
 
-        for sample in ("a" + ".b" * 10000, "a.b" * 33000, "a@" * 20000):
+        for sample in ("a" + ".b" * 10000, "a.b" * 33000, "a@" * 20000, "é" + ".é" * 10000):
             t0 = time.perf_counter()
             self.assertFalse(ax._contains_secret(sample))
             self.assertLess(time.perf_counter() - t0, 0.5)
