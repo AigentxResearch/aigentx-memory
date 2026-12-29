@@ -828,6 +828,33 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
+def _read_console_settings(path):
+    try:
+        expected = path.lstat()
+    except FileNotFoundError:
+        return {}
+    if not stat.S_ISREG(expected.st_mode):
+        raise ValueError
+
+    def opener(name, flags):
+        # Don't follow a replacement link or block on a swapped-in FIFO.
+        flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        return os.open(name, flags)
+
+    with open(path, encoding="utf-8-sig", opener=opener) as stream:
+        # Verify the actual descriptor before reading, even without O_NOFOLLOW.
+        opened = os.fstat(stream.fileno())
+        current = path.lstat()
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or not stat.S_ISREG(current.st_mode)
+            or not os.path.samestat(expected, opened)
+            or not os.path.samestat(opened, current)
+        ):
+            raise ValueError
+        return json.load(stream)
+
+
 class AigentxMemoryProvider(MemoryProvider):
     """Local SQLite long-term memory. No network, no LLM calls, ever."""
 
@@ -895,9 +922,12 @@ class AigentxMemoryProvider(MemoryProvider):
         options = Path(hermes_home) / "aigentx-settings.json"
         self.settings_error = None
         try:
-            settings = (
-                json.loads(options.read_text("utf-8-sig")) if options.exists() else {}
-            )
+            if kwargs.get("reject_linked_settings"):
+                settings = _read_console_settings(options)
+            else:
+                settings = (
+                    json.loads(options.read_text("utf-8-sig")) if options.exists() else {}
+                )
             if not isinstance(settings, dict) or not isinstance(
                 settings.get("auto_recall", True), bool
             ):
