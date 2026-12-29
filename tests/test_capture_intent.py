@@ -231,3 +231,93 @@ class CaptureIntent(ProviderCase):
                     self.p.on_turn_start(2, f'Remember my app is named "{title}".')
                     res = self.call('remember', text=f'My app is named {title}')
                     self.assertIn('id', res, title)
+
+    def test_polite_requests_url_queries_and_hinglish_action_negation(self):
+        for mode in ('smart', 'manual'):
+            for i, turn in enumerate((
+                'Hey, can you remember my theme is solarized?',
+                'Please, could you remember my theme is dark?',
+                'Remember my API docs URL is https://example.com/search?q=docs',
+            )):
+                with self.subTest(mode=mode, turn=turn):
+                    self.open(agent_workspace=f'polite-{mode}-{i}', mode=mode)
+                    self.p.on_turn_start(1, turn)
+                    self.assertIn('id', self.call('remember', text=turn))
+        self.open(agent_workspace='hinglish-notify', mode='smart')
+        for idx, turn in enumerate((
+            'Yaad rakho mujhe notification mat bhejna',
+            'Yaad rakhna mujhe email mat bhejo',
+            'Yaad rakh lo mujhe notification mt bhejna',
+            'Yaad rakho mujhe SMS nahi bhejna',
+            'Yaad rakho mujhe pop-up mat dikhana',
+            'Yaad rakho mujhe notification mat bhejna. Remember my timezone is IST.',
+        )):
+            with self.subTest(allowed_hinglish=turn):
+                self.p.on_turn_start(10 + idx, turn)
+                self.assertIn('id', self.call('remember', text=f'Preference {idx}: {turn}'))
+        for idx, turn in enumerate((
+            'Isko yaad mat rakhna',
+            'Isko save mat bhejna',
+            'Isko save mat bhejna kisi ko',
+            'Isko yaad mat bhejna',
+            'Yaad mat bhejna',
+            'Yaad mat bhejna kisi ko',
+            'Yaad nahi bhejna',
+            'Yaad na karna notify',
+            'Save mat message anyone',
+            'Store mat dikhana demo mein',
+            'Remember my preference, mat bhejna kisi ko',
+            'Isko remember mat notify karna',
+            'Yaad rakho, save mat bhejna',
+            'Yaad rakho isko mat bhejna',
+            'Yaad rakho ye details mat bhejna',
+            'Yaad rakho mujhe notification mat\nbhejna',
+            'Save mat\nmessage me',
+            'Yaad rakho mujhe notification mat bhejna, bas mat rakhna',
+            'Yaad rakho mujhe notification mat bhejna, isko save mat karna',
+            'Yaad rakho mujhe notification mat bhejna. Save mat bhejna.',
+            'Yaad rakho mujhe notification mat bhejna. Yaad mat batana.',
+            'Yaad rakho mujhe notification mat bhejna. Yaad mat rakhna.',
+            'Yaad rakho mujhe notification mat bhejna. Actually do not remember this.',
+            'Remember my project is Atlas. Save mat bhejna kisi ko.',
+            'Remember my project is Atlas. Yaad mat batana kisi ko.',
+            'Remember my theme is dark. Remember mat notify me.',
+            'Remember my theme is dark. Save mat message anyone.',
+            'Remember my theme is dark. Isko save mat karna. Please note.',
+        )):
+            with self.subTest(blocked_hinglish=turn):
+                self.p.on_turn_start(100 + idx, turn)
+                self.assertEqual(self.call('remember', text='Should block').get('error'), 'capture_blocked')
+                self.p.sync_turn(turn, '')
+        self.assertEqual(len(self.items()), 6)
+
+    def test_multimodal_single_newline_sync_turn_and_nfc_native_mirror(self):
+        import unicodedata
+
+        self.open(agent_workspace='mm-sync', mode='smart')
+        self.p.on_turn_start(1, 'Remember I prefer cyan\nfor charts')
+        self.p.sync_turn('Remember I prefer cyan\nfor charts', 'Noted.', session_id='one')
+        self.assertEqual([r['text'] for r in self.items()], ['Remember I prefer cyan for charts'])
+        self.p.on_turn_start(2, 'My plan is A.\nSave mat karo')
+        self.p.sync_turn('My plan is A.\nSave mat karo', '', session_id='one')
+        self.assertEqual(len(self.items()), 1)
+        for sep_idx, sep_turn in enumerate((
+            'Remember I prefer lime\n\nfor charts',
+            'Remember I prefer lime\n \nfor charts',
+            'Remember I prefer lime\n\t\nfor charts',
+            'Remember I prefer lime\n  \t \nfor charts',
+            'Remember I prefer lime\r\n \r\nfor charts',
+        )):
+            with self.subTest(sep_idx=sep_idx, turn=sep_turn):
+                self.p.on_turn_start(10 + sep_idx, sep_turn)
+                self.p.sync_turn(sep_turn, '', session_id='one')
+                self.assertEqual(len(self.items()), 1)
+
+        # NFD on disk, NFC in notification.
+        mem_dir = self.home / 'memories'
+        mem_dir.mkdir(exist_ok=True)
+        entry_nfc = 'User prefers café au lait'
+        (mem_dir / 'USER.md').write_text(unicodedata.normalize('NFD', entry_nfc), encoding='utf-8')
+        self.p.on_turn_start(3, 'Note my coffee')
+        self.p.on_memory_write('add', 'user', entry_nfc, {'scope_version': 'v1'})
+        self.assertIn(entry_nfc, [r['text'] for r in self.items()])

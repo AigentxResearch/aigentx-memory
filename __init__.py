@@ -188,7 +188,14 @@ _DENY = re.compile(
     r"لا\s+(?:تحفظ|تسجل|تتذكر|تخزن)|(?:不要|别|請勿|请勿|不许)(?:记住|保存|记录|记下|储存)|"
     r"(?:覚え|記憶し|保存し|記録し|残さ)ないで|"
     r"\b(?:not|do not|don['’]?t|never|not to|no need to)\s+(?:save|remember|store|record|retain|memorize)|"
-    r"\b(?:yaad(?!\s+(?:rakhna|rakho|rakh lo|karo|kar lo)\s+ki\b)|save|store|remember)\b[^.!?\n]{0,35}\b(?:mat|mt|na karna|(?:nahi|nhi)(?!\s+to\b))\b|"
+    r"\b(?:yaad(?!\s+(?:rakhna|rakho|rakh lo|karo|kar lo)\s+ki\b|"
+    r"[ \t]+(?:rakhna|rakho|rakh lo)[ \t]+"
+    r"(?:(?!(?:yaad|save|store|remember|record|note|retain|memorize|preserve|capture|write|log|keep|likh\w*|dhyan|"
+    r"isko|is[ \t]+ko|ise|isey|isse|ye|yeh|usko|us[ \t]+ko|usse|details?|info|information|kuch|sab|"
+    r"mat|mt|nahi|nhi|na)\b)[a-z0-9_-]+[ \t]+){1,5}"
+    r"(?:mat|mt|nahi|nhi)[ \t]+(?:bhejna|bhejo|bhej|dikhana|dikhao|bolna|bolo|batana|batao|poochhna|puchna)\b"
+    r"(?![^.!?\n]*\b(?:mat|mt|na[ \t]+karna|(?:nahi|nhi)(?![ \t]+to\b))\b))|"
+    r"save|store|remember)\b[^.!?\n]{0,35}\b(?:mat|mt|na karna|(?:nahi|nhi)(?!\s+to\b))\b|"
     r"\b(?:save|store|remember)\s+(?:nothing|none)\b|"
     r"\b(?:record|note|maintain|retain|memorize|preserve|capture|write|log|keep|likhna|likh\w*|dhyan)\b[^.!?\n]{0,35}\b(?:mat|mt|na karna|(?:nahi|nhi)(?!\s+to\b))\b|"
     r"\b(?:do not|don['’]?t|never|not to)\s+(?:keep|write|note|record|log|capture|preserve)\s+(?:this|that|details|information)(?:\s+down)?\b|\bkeep\s+no\s+record\b|"
@@ -361,8 +368,18 @@ def _uncertain_capture(text):
         # A standalone personal aside is not a duration qualifier. Do not
         # discard suffixes such as "Only for today" or "Today only".
         text = re.sub(r'(?<=[.!])\s+today I (?:am|feel) [\w -]{1,60}[.!]?$', '', text, flags=re.I)
+    text_no_urls = re.sub(
+        r"https?://\S+",
+        lambda m: m[0][-1] if m[0][-1] in "?.!" else "",
+        text,
+    )
     return _UNCERTAIN.search(text) or (
-        '?' in text and not re.fullmatch(r'(?:can|could) you remember [^?\n]+\?', text, re.I)
+        '?' in text_no_urls
+        and not re.fullmatch(
+            r'(?:(?:hey|please)[, ]+){0,2}(?:can|could) you remember [^?\n]+\?',
+            text_no_urls,
+            re.I,
+        )
     )
 
 
@@ -2055,11 +2072,23 @@ class AigentxMemoryProvider(MemoryProvider):
                 if _exact_turn_key(text) == turn.message_key:
                     self._save_statement(turn)
                 return
+            if (
+                re.search(r"\n[^\S\n]*\n", text)
+                or re.search(r"[.!?。！।]\s*\n|\n\s*(?:[-*#>]|\d+\.)", text)
+            ):
+                return
+            if "\n" in text:
+                text = re.sub(r"[ \t]*\n[ \t]*", " ", text)
             localized = _LOCAL_REQUEST.match(text)
             trigger = localized or _TRIGGER.match(text)
-            if not trigger or _uncertain_capture(text) or re.search(
-                r"[?\n]|\b(?:kya|kaise|kab|remember to|tomorrow|aaj|today|for now|temporarily)\b",
+            text_no_urls = re.sub(
+                r"https?://\S+",
+                lambda m: m[0][-1] if m[0][-1] in "?.!" else "",
                 text,
+            )
+            if not trigger or _uncertain_capture(text) or re.search(
+                r"\?|\b(?:kya|kaise|kab|remember to|tomorrow|aaj|today|for now|temporarily)\b",
+                text_no_urls,
                 re.I,
             ):
                 return
@@ -2100,7 +2129,7 @@ class AigentxMemoryProvider(MemoryProvider):
             raw = path.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeError):
             return None
-        raw = raw.replace("\r\n", "\n").replace("\r", "\n")
+        raw = unicodedata.normalize("NFC", raw.replace("\r\n", "\n").replace("\r", "\n"))
         return {item.strip() for item in raw.split("\n§\n") if item.strip()}
 
     def _native_contains(self, target, text):
@@ -2110,7 +2139,9 @@ class AigentxMemoryProvider(MemoryProvider):
         entries = self._native_entry_set(target)
         if entries is None:
             return None
-        entry = text.strip().replace("\r\n", "\n").replace("\r", "\n")
+        entry = unicodedata.normalize(
+            "NFC", text.strip().replace("\r\n", "\n").replace("\r", "\n")
+        )
         return entry in entries
 
     def _reconcile_legacy_origins(self, db):
@@ -2144,7 +2175,9 @@ class AigentxMemoryProvider(MemoryProvider):
             other_target, expected_other = kinds[kind]
             if other_kind is not None and other_kind != expected_other:
                 continue
-            stripped = (text or "").strip().replace("\r\n", "\n").replace("\r", "\n")
+            stripped = unicodedata.normalize(
+                "NFC", (text or "").strip().replace("\r\n", "\n").replace("\r", "\n")
+            )
             other_entries = entries[other_target]
             if other_entries is None or stripped not in other_entries:
                 continue
