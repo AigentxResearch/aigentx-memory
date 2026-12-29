@@ -40,12 +40,26 @@ _SECRET_RE = re.compile(
     r"eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,})",
     re.IGNORECASE,
 )
-# Match host-redacted credential masks (e.g. "sk-pro...1234", "AKIAIO...MPLE")
-# without flagging ordinary prose ellipses like "loading...done".
+# Match host-redacted credential masks (e.g. "sk-pro...1234", "sk_liv...1234",
+# "github...lmno", "Bearer [redacted]") without flagging ordinary prose ellipses
+# like "loading...done".
 _REDACTED_SECRET_RE = re.compile(
-    r"\b(?:sk-(?:proj|ant|live|test|org|svc)?[A-Za-z0-9_\-]{0,6}\.\.\.[A-Za-z0-9_\-]{2,}|"
-    r"(?:gh[pousr]_|github_pat_|glpat-|xox[baprsce]-|AKIA|hf_|gsk_|whsec_|npm_|AIza|[rs]k_(?:live|test)_|SG\.|ya29\.|AQ\.)"
-    r"[A-Za-z0-9_\-.]{0,10}\.\.\.[A-Za-z0-9_\-]{2,})|"
+    r"(?<![A-Za-z0-9_])(?:"
+    r"sk-(?:proj|ant|live|test|org|svc)?[A-Za-z0-9_\-]{0,6}\.\.\.[A-Za-z0-9_\-+=]{2,}|"
+    r"(?:sk_[A-Za-z0-9_]{3}|rk_(?:liv|tes)|ctx7sk|bb_liv|dop_v1|doo_v1|"
+    r"GOCSPX|eyJhbG|pk-lf-|xapp-\d|xox[a-eprs]-[A-Za-z0-9]|gAAAA[A-Za-z0-9_=-]|1//0[A-Za-z0-9_\-]{2}|"
+    r"GR1348|glagen|glsoat|glffct|glc_ey|glsa_[A-Za-z0-9]|gloas-|gldt-[A-Za-z0-9]|"
+    r"glrt-[A-Za-z0-9]|glrtr-|glcbt-|glptt-|glft-[A-Za-z0-9]|glimt-|glwt-[A-Za-z0-9]|"
+    r"pplx-[A-Za-z0-9]|fal_[A-Za-z0-9]{2}|fc-[A-Za-z0-9]{3}|r8_[A-Za-z0-9]{3}|pypi-[A-Za-z0-9]|"
+    r"am_[A-Za-z0-9]{3}|tvly-[A-Za-z0-9]|exa_[A-Za-z0-9]{2}|syt_[A-Za-z0-9]{2}|"
+    r"hsk-[A-Za-z0-9]{2}|mem0_[A-Za-z0-9]|brv_[A-Za-z0-9]{2}|xai-[A-Za-z0-9]{2}|"
+    r"ntn_[A-Za-z0-9]{2}|fw-[A-Za-z0-9]{3}|fw_[A-Za-z0-9]{3}|fpk_[A-Za-z0-9]{2})"
+    r"\.\.\.[A-Za-z0-9_\-+=]{2,}|"
+    r"github\.\.\.[A-Za-z0-9_\-+=]{4}(?![A-Za-z0-9_\-+=])|"
+    r"(?:gh[pousr]_|github_pat_|glpat-|xox[baprsce]-|AKIA|hf_|gsk_|whsec_|npm_|AIza|[rs]k_(?:live|test)_|SG\.|ya29\.|AQ\.|retaindb_)"
+    r"[A-Za-z0-9_\-.]{0,10}\.\.\.[A-Za-z0-9_\-+=]{2,})|"
+    r"\b(?:Authorization|Proxy-Authorization)\s*:\s*(?:Bearer|Basic|Token)\s+(?:\*{3,}|\[redacted\]|[A-Za-z0-9_\-.+/=]{2,}\.\.\.[A-Za-z0-9_\-+=]{2,})|"
+    r"\bBearer\s+(?:\*{3,}|\[redacted\]|[A-Za-z0-9_\-.+/=]{2,}\.\.\.[A-Za-z0-9_\-+=]{2,})|"
     r"\b(?:openai|anthropic|aws|stripe|github|gitlab|slack|api|secret|access|auth|private|signing)[_ -]?key"
     r"\s+(?:is|hai)\s+(?:\*{3,}|\[redacted\]|[A-Za-z0-9_\-.]{2,}\.\.\.[A-Za-z0-9_\-]{2,})",
     re.IGNORECASE,

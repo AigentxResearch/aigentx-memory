@@ -37,8 +37,22 @@ class Lifecycle(ProviderCase):
             'Remember my Anthropic key is sk-ant...mnop',
             'Remember my AWS key is AKIAIO...MPLE',
             'Remember my Stripe key is sk_liv...ijkl',
+            'Remember my Stripe key is sk_tes...ijkl',
+            'Remember my Stripe key is rk_liv...ijkl',
             'Remember my github key is ghp_12...mnop',
+            'Remember my github key is github...lmno',
             'Remember sk-pro...1234',
+            'Remember sk_liv...1234',
+            'Remember sk_tes...1234',
+            'Remember rk_liv...1234',
+            'Remember github...lmno',
+            'Remember Bearer [redacted]',
+            'Remember Bearer ***',
+            'Remember Bearer abcdef...1234',
+            'Remember Authorization: Bearer abcdef...1234',
+            'Remember Authorization: Basic dXNlcj...Nzg=',
+            'Remember eyJhbG...7890',
+            'Remember GOCSPX...1234',
             'Remember my OpenAI key is ***',
             'Remember my AWS key is [redacted]',
         )
@@ -53,6 +67,7 @@ class Lifecycle(ProviderCase):
             'Remember my app shows loading...done',
             'Remember my quote is To be... or not to be',
             'Remember my desk-lamp...works fine',
+            'Remember I check github... and gitlab daily',
         )
         for i, text in enumerate(allowed):
             with self.subTest(allowed=text):
