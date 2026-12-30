@@ -372,6 +372,19 @@ def _mixed_statement(text):
     return fact
 
 
+def _without_urls(text):
+    def punctuation(match):
+        url = match[0]
+        # A second '?' is legal query data. Keep it visible only when it
+        # introduces a question word that continues outside the URL token.
+        if (match.end() < len(text) and url.count("?") > 1
+                and re.search(r"\?(?:what|why|how|when|where|who|which|kya|kaise|kab)$", url, re.I)):
+            return "?"
+        return url[-1] if url[-1] in "?.!" else ""
+
+    return re.sub(r"https?://\S+", punctuation, text)
+
+
 def _uncertain_capture(text):
     request = _MANUAL_SAVE.match(text) or _LOCAL_REQUEST.match(text)
     if request:
@@ -379,11 +392,7 @@ def _uncertain_capture(text):
         # A standalone personal aside is not a duration qualifier. Do not
         # discard suffixes such as "Only for today" or "Today only".
         text = re.sub(r'(?<=[.!])\s+today I (?:am|feel) [\w -]{1,60}[.!]?$', '', text, flags=re.I)
-    text_no_urls = re.sub(
-        r"https?://\S+",
-        lambda m: m[0][-1] if m[0][-1] in "?.!" else "",
-        text,
-    )
+    text_no_urls = _without_urls(text)
     return _UNCERTAIN.search(text) or (
         '?' in text_no_urls
         and not re.fullmatch(
@@ -2124,6 +2133,8 @@ class AigentxMemoryProvider(MemoryProvider):
                 if _exact_turn_key(text) == turn.message_key:
                     self._save_statement(turn)
                 return
+            # Compare the original turn key before folding line endings.
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
             if (
                 re.search(r"\n[^\S\n]*\n", text)
                 or re.search(r"[.!?。！।]\s*\n|\n\s*(?:[-*#>]|\d+\.)", text)
@@ -2133,11 +2144,7 @@ class AigentxMemoryProvider(MemoryProvider):
                 text = re.sub(r"[ \t]*\n[ \t]*", " ", text)
             localized = _LOCAL_REQUEST.match(text)
             trigger = localized or _TRIGGER.match(text)
-            text_no_urls = re.sub(
-                r"https?://\S+",
-                lambda m: m[0][-1] if m[0][-1] in "?.!" else "",
-                text,
-            )
+            text_no_urls = _without_urls(text)
             if not trigger or _uncertain_capture(text) or re.search(
                 r"\?|\b(?:kya|kaise|kab|remember to|tomorrow|aaj|today|for now|temporarily)\b",
                 text_no_urls,
@@ -2161,8 +2168,20 @@ class AigentxMemoryProvider(MemoryProvider):
                 "is",
             }:
                 return
-            if (not localized and len(text.split()) < 3) or re.search(r"[.!。！।]\s*\S" if localized else r"[.!]\s+\S", text):
+            if localized:
+                if re.search(r"[.!。！।]\s*\S", text):
+                    return
+            elif len(text.split()) < 3:
                 return
+            elif re.search(r"[.!]\s+\S", text):
+                # Require a complete titled subject + predicate or city name.
+                # Capitalization alone could start an unrelated sentence.
+                if not request.endswith("remember") or not re.fullmatch(
+                    r"(?:(?:Mr|Mrs|Ms|Dr)\. +[A-Z][a-z]+ +is +[^.!]+|"
+                    r"(?i:my +(?:favou?rite +)?city +is +)St\. +[A-Z][a-z]+)[.!]?",
+                    text[trigger.end():].strip(),
+                ):
+                    return
             kind = "preference" if re.search(r"pasand|prefer", text, re.I) else "fact"
             self._add_fact(text, kind=kind, source="user", trust=0.95, turn=turn)
         except Exception:
