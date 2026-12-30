@@ -5,6 +5,30 @@ from test_memory import ax
 
 
 class Storage(ProviderCase):
+    def test_failed_rebind_clears_stale_settings_error(self):
+        (self.home / "aigentx-settings.json").write_text("[]", encoding="utf-8")
+        with self.assertLogs("aigentx-memory", level="WARNING"):
+            self.p.initialize("invalid", hermes_home=self.home)
+        self.assertEqual(self.p.settings_error, "invalid_settings")
+        with self.assertRaisesRegex(ValueError, "Profile home required"):
+            self.p.initialize("missing")
+        self.assertIsNone(self.p.settings_error)
+        self.assertEqual(self.call("health")["error"], "initialization_failed")
+
+    def test_blank_project_uses_no_project_fallback(self):
+        settings = self.home / "aigentx-settings.json"
+        settings.write_text('{"project":"   "}', encoding="utf-8")
+        self.open()
+        self.assertEqual(self.p.scope, "global")
+        self.p.on_session_switch("two", agent_workspace="hermes")
+        self.assertEqual(self.p.scope, ax._scope("hermes"))
+        self.open(cwd=self.home)
+        self.assertEqual(self.p.scope, ax._scope(cwd=self.home))
+        # Do not silently remap existing nonblank labels or file names.
+        settings.write_text('{"project":"  Cedar "}', encoding="utf-8")
+        self.open()
+        self.assertEqual(self.p.scope, ax._scope("  Cedar "))
+
     def test_keyed_case_change_supersedes_previous_value(self):
         key = "sample.filename"
         old = "Sample file name is Config.yml"
