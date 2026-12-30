@@ -55,7 +55,7 @@ _SECRET_CI_PATTERN = (
     r"(?:mem0|fpk|syt|fal|exa|brv)_[A-Za-z0-9_\-]{16,}|"
     r"(?:fc|tvly|pk-lf)-[A-Za-z0-9_\-]{16,}|"
     r"am_[A-Za-z0-9]{16,}|"
-    r"fw[-_][A-Za-z0-9_\-]{16,}|"
+    r"(?<!-)fw[-_](?=[A-Za-z0-9_\-]*[0-9])[A-Za-z0-9_\-]{16,}|"
     r"bb_liv_[A-Za-z0-9_\-]{16,}|"
     r"gl(?:agen|soat|ffct|oas|dt|rt|rtr|cbt|ptt|ft|imt|wt)-[A-Za-z0-9_\-.]{12,}|"
     r"gl(?:c_ey|sa_)[A-Za-z0-9_\-.]{12,}|"
@@ -745,13 +745,14 @@ def _as_json_list(raw: Any) -> List[str]:
     return [str(x) for x in val] if isinstance(val, list) else []
 
 
+_PASS_STATUS_EXEMPT = r"""(?!(?:"(?:true|false|yes|no|ok|passed|failed)"|'(?:true|false|yes|no|ok|passed|failed)'|(?:true|false|yes|no|ok|passed|failed))(?:[.,;!?)\]}](?=\s|$)|\s|$))"""
 _SENSITIVE_FIELD_ASSIGN = (
     r"""\b(?:api[_ -]?key|aws[_ -]?secret[_ -]?access[_ -]?key|signing[_ -]?key|password|passwd|pwd|db[_ -]?pass|secret|client[_ -]?secret|"""
     r"""(?:aws[_ -]?)?(?:secret[_ -]?key|access[_ -]?key[_ -]?id)|(?:master|encryption|ssh)[_ -]?key|"""
     r"""(?:access[_ -]?|refresh[_ -]?|auth[_ -]?|bot[_ -]?|session[_ -]?|bearer[_ -]?|id[_ -]?|csrf[_ -]?)?token|"""
     r"""passphrase|pin|otp|private[_ -]?key)"""
     r"""\b["']?\s*[:=]\s*\S|"""
-    r"""\bpass\b["']?\s*[:=]\s*(?!(?:"(?:true|false|yes|no|ok|passed|failed)"|'(?:true|false|yes|no|ok|passed|failed)'|(?:true|false|yes|no|ok|passed|failed))(?:[.,;!?)\]}](?=\s|$)|\s|$))\S"""
+    r"""\bpass\b["']?\s*[:=]\s*""" + _PASS_STATUS_EXEMPT + r"""\S"""
 )
 _SENSITIVE_FIELD_PREFIX_CI = r"""\b(?:AQ\.|[rs]k_(?:live|test)_|whsec_|hf_|gsk_|glpat-|npm_)[\w.\-]{10,}"""
 _SENSITIVE_FIELD_PREFIX_CASE = r"""\b(?:SG\.|ya29\.)[\w.\-]{10,}"""
@@ -762,10 +763,11 @@ _SENSITIVE_FIELD_ASSIGN_LOWER = re.compile(_lower_regex_pattern(_SENSITIVE_FIELD
 _SENSITIVE_FIELD_PREFIX_LOWER = re.compile(_lower_regex_pattern(_SENSITIVE_FIELD_PREFIX_CI))
 _SENSITIVE_FIELD_PREFIX_CASE_RE = re.compile(_SENSITIVE_FIELD_PREFIX_CASE)
 _TOKEN_FIELD_SUFFIX = re.compile(
-    r"""(?i)(?:token|pass|pwd|auth[_ -]?key|secret[_ -]?key|private[_ -]?key|signing[_ -]?key|"""
-    r"""master[_ -]?key|encryption[_ -]?key|ssh[_ -]?key|access[_ -]?key[_ -]?id|pin|otp)\b["']?\s*[:=]\s*\S"""
+    r"""(?i)(?:(?:token|pwd|auth[_ -]?key|secret[_ -]?key|private[_ -]?key|signing[_ -]?key|"""
+    r"""master[_ -]?key|encryption[_ -]?key|ssh[_ -]?key|access[_ -]?key[_ -]?id|pin|otp)\b["']?\s*[:=]\s*\S|"""
+    r"""pass\b["']?\s*[:=]\s*""" + _PASS_STATUS_EXEMPT + r"""\S)"""
 )
-_INVISIBLE_FORMAT_RE = re.compile(r"[\u00ad\u200b-\u200f\u2060\ufeff]")
+_INVISIBLE_FORMAT_RE = re.compile(r"[\u00ad\u034f\u180e\u200b-\u200f\u2060-\u2064\ufeff]")
 
 
 def _has_prefixed_token_field(text: str) -> bool:

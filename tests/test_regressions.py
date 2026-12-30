@@ -786,6 +786,10 @@ class Regression(ProviderCase):
             "api\u200b_key=synthetic123456",
             "sk-\u200bproj-1234567890abcdef1234",
             "pass\u200bword=SyntheticPass99",
+            "ci_pass=SyntheticPass_123",
+            "api\u034fkey=SyntheticSecret123",
+            "api\u180ekey=SyntheticSecret123",
+            "api\u2061key=SyntheticSecret123",
         )
         for i, sample in enumerate(blocked):
             with self.subTest(sample=sample):
@@ -809,6 +813,11 @@ class Regression(ProviderCase):
             "build_passes=3",
             "my_compass=north",
             "bypass=true",
+            "ci_pass=true",
+            "test.pass=ok",
+            "build_pass=passed",
+            "I use fw-config-service-prod for routing",
+            "my package is fw_worker_queue_handler",
             "pass=true",
             "pass=ok",
             "pass=OK",
