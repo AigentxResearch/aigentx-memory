@@ -1994,6 +1994,14 @@ class AigentxMemoryProvider(MemoryProvider):
                     _specific=len(specific),
                 )
                 hits.append(f)
+            if automatic and hits:
+                # An exact restatement needs no additional prompt context
+                # from other facts sharing generic phrasing. Keep explicit
+                # recall broad and apply the normal visibility filters first.
+                literal = _canonical(query)
+                matches_text = [h for h in hits if _canonical(h["text"]) == literal]
+                if matches_text:
+                    hits = matches_text
             if any(h["_entity"] == 2 for h in hits):
                 def _mentions_exact_entity(h):
                     body = " ".join([h["text"], *h["tags"], *h["entities"]])
@@ -2494,7 +2502,7 @@ class AigentxMemoryProvider(MemoryProvider):
                     (self.scope,),
                 )
             ]
-            return {
+            report = {
                 "mode": self.mode,
                 "scope": self.scope,
                 "active": sum(scopes.values()),
@@ -2506,6 +2514,13 @@ class AigentxMemoryProvider(MemoryProvider):
                 "integrity": db.execute("PRAGMA quick_check").fetchone()[0],
                 "auto_recall": self.auto_recall,
             }
+            if self.scope == _scope("hermes"):
+                report["scope_warning"] = (
+                    "Shared Hermes workspace. Changing directories may still use the "
+                    "same memories. Use separate profiles or set a distinct project "
+                    "in aigentx-settings.json and restart the session."
+                )
+            return report
 
     def purge(self, fid, *, confirm):
         # Operator only. Never exposed as an LLM tool. SQL deletion, not secure erasure.
