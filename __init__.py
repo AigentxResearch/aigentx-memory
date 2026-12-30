@@ -192,6 +192,36 @@ _RUNTIME_MEMORY_NOUN = (
     r"(?:cach(?:es?|ing)|buffers?|pools?|heaps?|allocators?|limits?|usage|"
     r"footprint|leaks?|pressure|overhead|mapped)"
 )
+_PERSONAL_MEMORY_OBJ = (
+    r"(?:this|that|it|anything|"
+    r"(?:any\s+of\s+(?:my|these|those)|(?:this|that|these|those|my|any|such)(?:\s+personal)?|personal)\s+"
+    r"(?:details?|info(?:rmation)?|facts?|preferences?|notes?|profile))"
+)
+_MEMORY_TARGET_TAIL = (
+    r"(?:\b(?:your|long[- ]term|saved)\s+memory\b|\bmemory\b(?!(?:[ \t]+|-)"
+    + _RUNTIME_MEMORY_NOUN
+    + r"\b))"
+)
+_MEMORY_SCOPED_TARGET = (
+    r"(?:"
+    + _PERSONAL_MEMORY_OBJ
+    + r"\b[^.!?\n]{0,40}"
+    + _MEMORY_TARGET_TAIL
+    + r"|"
+    r"[^.!?\n]{0,40}\b(?:to|in|into)\s+(?:your\s+(?:long[- ]term\s+|saved\s+)?|(?:long[- ]term|saved)\s+)memory\b)"
+)
+_RECORD_PERSIST_TARGET = (
+    r"(?:"
+    + _PERSONAL_MEMORY_OBJ
+    + r"(?:\s+please)?(?=[.!?;,\n]|$)|"
+    + _PERSONAL_MEMORY_OBJ
+    + r"\b[^.!?\n]{0,40}"
+    + _MEMORY_TARGET_TAIL
+    + r"|"
+    r"[^.!?\n]{0,40}\b(?:to|in|into)\s+"
+    + _MEMORY_TARGET_TAIL
+    + r")"
+)
 _DENY = re.compile(
     r"(?:याद|सेव|सहेज|दर्ज)\s*(?:मत|नहीं|न)\s*(?:रख|कर|कीज)|"
     r"(?:मत|नहीं|न)\s*(?:याद रख|सेव कर|सहेज)|"
@@ -207,19 +237,22 @@ _DENY = re.compile(
     # hardware/runtime memory, e.g. "don't put too many buffers in memory".
     r"\b(?:not|do not|don['’]?t|never|not to|no need to)\s+"
     r"(?:(?:ever|permanently|automatically|actually|explicitly|please)\s+){0,3}"
-    r"(?:save|remember|store|record|retain|memorize|persist|make\s+a\s+note\b|"
+    r"(?:save|remember|store|record|retain|memorize|make\s+a\s+note\b|"
+    r"persist\s+"
+    + _RECORD_PERSIST_TARGET
+    + r"|"
     r"(?:add|put|write|commit|keep)\s+"
-    r"(?:(?:this|that|it|anything|"
-    r"(?:any\s+of\s+(?:my|these|those)|(?:this|that|these|those|my|any|such)(?:\s+personal)?|personal)\s+"
-    r"(?:details?|info(?:rmation)?|facts?|preferences?|notes?|profile))\b[^.!?\n]{0,40}"
-    r"(?:\b(?:your|long[- ]term|saved)\s+memory\b|\bmemory\b(?!(?:[ \t]+|-)"
-    + _RUNTIME_MEMORY_NOUN
-    + r"\b))|"
-    r"[^.!?\n]{0,40}\b(?:to|in|into)\s+(?:your\s+(?:long[- ]term\s+|saved\s+)?|(?:long[- ]term|saved)\s+)memory\b))|"
-    r"\b(?:would|['’]?d)\s+rather\s+you\s+(?:didn['’]?t|did\s+not|not)\s+(?:save|remember|store|record|retain|memorize|persist)\b|"
-    r"\bkeep\s+(?:this|it|that|anything|"
-    r"(?:any\s+of\s+(?:my|these|those)|(?:this|that|these|those|my|any|such)(?:\s+personal)?|personal)\s+"
-    r"(?:details?|info(?:rmation)?|facts?|preferences?|notes?|profile))\s+out of "
+    + _MEMORY_SCOPED_TARGET
+    + r")|"
+    r"\b(?:would|['’]?d)\s+rather\s+you\s+(?:didn['’]?t|did\s+not|not)\s+"
+    r"(?:(?:ever|permanently|automatically|actually|explicitly|please)\s+){0,2}"
+    r"(?:save|remember|store|retain|memorize|"
+    r"(?:record|persist)\s+"
+    + _RECORD_PERSIST_TARGET
+    + r")|"
+    r"\bkeep\s+"
+    + _PERSONAL_MEMORY_OBJ
+    + r"\s+out of "
     r"(?:(?:your\s+(?:long[- ]term\s+)?|long[- ]term\s+)memory\b|memory\b(?!(?:[ \t]+|-)"
     + _RUNTIME_MEMORY_NOUN
     + r"\b))|"
