@@ -2,6 +2,31 @@ from test_regressions import ProviderCase
 
 
 class SearchTerms(ProviderCase):
+    def test_han_whole_pairs_keep_lexical_particles(self):
+        text = "网吧 酒吧"
+        fid = self.save(text)
+        compound = "网吧老板 酒吧经理"
+        self.save(compound)
+        for query in (text, "网吧", "酒吧"):
+            with self.subTest(query=query, mode="recall"):
+                hits = self.call("recall", query=query)["results"]
+                self.assertEqual([r["id"] for r in hits], [fid])
+            with self.subTest(query=query, mode="prefetch"):
+                block = self.p.prefetch(query)
+                self.assertIn(text, block)
+                self.assertNotIn(compound, block)
+
+    def test_han_multiple_particles_use_same_boundaries_as_single_pairs(self):
+        text = "我喜欢红色 喜欢蓝色"
+        fid = self.save(text)
+        self.save("深红色调 淡蓝色调")
+        for query in ("红色吗", "蓝色呢", "红色吗 蓝色呢", "我喜欢红色吗 喜欢蓝色呢"):
+            with self.subTest(query=query):
+                self.assertEqual([r["id"] for r in self.call("recall", query=query)["results"]], [fid])
+                block = self.p.prefetch(query)
+                self.assertIn(text, block)
+                self.assertNotIn("深红色调", block)
+
     def test_search_variants_preserve_distinctions(self):
         for num, (text, query) in enumerate([
             ('Je préfère les épinards.', 'epinards'),
