@@ -313,7 +313,28 @@ class Quality(ProviderCase):
                     "secret_refused",
                 )
 
-        for sample in ("a" + ".b" * 10000, "a.b" * 33000, "a@" * 20000, "é" + ".é" * 10000):
+        for sample in (
+            "a" + ".b" * 10000,
+            "a.b" * 33000,
+            "a.b" * 33000 + " bearer key ... :",
+            "a@" * 20000,
+            "é" + ".é" * 10000,
+        ):
             t0 = time.perf_counter()
             self.assertFalse(ax._contains_secret(sample))
             self.assertLess(time.perf_counter() - t0, 0.5)
+
+        for value, expected in (
+            ("foo-AIza1234567890", True),
+            ("foo-aiza1234567890", False),
+            ("AIza1234567890", True),
+            ("aiza1234567890", True),
+            ("Basic dXNlcjpwYXNzMTIzNDU2Nzg=", True),
+            ("basic dXNlcjpwYXNzMTIzNDU2Nzg=", False),
+            ("SG.abcdefghijklm", True),
+            ("sg.abcdefghijklm", False),
+            ("ya29.abcdefghijklm", True),
+            ("YA29.abcdefghijklm", False),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(ax._contains_secret(value), expected)
