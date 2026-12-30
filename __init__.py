@@ -219,7 +219,7 @@ _DENY = re.compile(
     r"(?!\s+(?:app|application|bot|client|cookie|interface|manager|plugin|store|tool|ui|view|widget|window)\b|"
     r"-only\s+(?:app|application|bot|channels?|client|cookies?|interface|manager|mode|plugins?|store|support|tool|ui|view|widget|window|workflows?)\b)|"
     r"\b(?:this|the\s+current|our\s+current|this\s+current)\s+(?:chat|session|conversation)\s+only\b|"
-    r"(?:[,;—–(:]\s*|\b(?:this|the\s+current|our\s+current|this\s+current)\s+)(?:chat|session|conversation)[ -]only"
+    r"\b(?:chat|session|conversation)[ -]only"
     r"(?:\s+(?:please|thanks|thank\s+you|for\s+now|right\s+now|today))?(?=[.!?;,)\]\n]|$)|"
     r"\b(?:sirf|bas)\s+iss?\s+(?:chat|session|conversation)\s+ke\s+liye\b)|"
     r"\b(?:yaad(?!\s+(?:rakhna|rakho|rakh lo|karo|kar lo)\s+ki\b|"

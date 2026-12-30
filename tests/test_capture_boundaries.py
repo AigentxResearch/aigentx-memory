@@ -17,6 +17,23 @@ class CaptureBoundaries(ProviderCase):
                 self.p.on_memory_write("add", "user", "Lilac pens")
                 self.assertFalse(self.items())
 
+    def test_unpunctuated_clause_final_session_qualifiers(self):
+        for i, message in enumerate((
+            "I prefer blue pens chat only",
+            "I prefer blue pens session-only",
+        )):
+            with self.subTest(message=message):
+                self.open(agent_workspace=f"unpunct-{i}")
+                self.p.on_turn_start(i, message)
+                self.p.sync_turn(message, "", session_id="one")
+                self.assertFalse(self.items())
+                self.assertEqual(
+                    self.call("remember", text="Blue pens")["error"],
+                    "capture_blocked",
+                )
+                self.p.on_memory_write("add", "user", "Blue pens")
+                self.assertFalse(self.items())
+
     def test_negative_memory_instructions(self):
         self.assert_no_capture((
             "please don't ever save this",
