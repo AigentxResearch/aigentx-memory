@@ -635,6 +635,7 @@ class Regression(ProviderCase):
             "https://user@name:pass@example.com/path",
             "https://foo.com?x=http://user:pass@host",
             "https://outer.example?next=https://u:p@inner.example/p",
+            "https://:pass@example.com/path",
         )
         for url in flagged:
             with self.subTest(url=url):
@@ -642,7 +643,6 @@ class Regression(ProviderCase):
                 self.assertEqual(self.call("remember", text=url).get("error"), "secret_refused")
         for benign in (
             "https://example.com:8443/path",
-            "https://:pass@example.com/path",
             "https://user:@example.com/path",
             "https://user@example.com/path",
             "https://foo.com?x=http://example.com",
@@ -710,6 +710,115 @@ class Regression(ProviderCase):
         self.assertTrue(ax._contains_secret("éa-1_token=SyntheticMix_123456"))
         self.assertTrue(ax._contains_secret("my-multi-part-token: SyntheticDash_123456"))
         self.assertFalse(ax._contains_secret("my-multi-part-token without assignment"))
+
+    def test_contains_secret_blocks_url_empty_user_prefixed_live_and_invisible(self):
+        blocked = (
+            "redis://:SyntheticPass99@localhost:6379/0",
+            "redis://:***@localhost:6379/0",
+            "amqp://:SyntheticPass99@broker:5672/",
+            "https://:SyntheticTok1234@localhost:8443/repo.git",
+            "https://:p@host",
+            "DB_PWD=SyntheticPass99",
+            "MYSQL_PWD=SyntheticPass99",
+            "APP_AUTH_KEY=SyntheticVal1234",
+            "STRIPE_SECRET_KEY=SyntheticVal1234",
+            "MY_PRIVATE_KEY=SyntheticVal1234",
+            "USER_PIN=4921",
+            "LOGIN_OTP=839201",
+            "db.pass=SyntheticPass99",
+            "pass=SyntheticPass99",
+            "Remember: pass=1234",
+            "ASIAIOSFODNN7EXAMPLE",
+            "GOCSPX-1234567890abcdefghij12345678",
+            "dop_v1_" + "a" * 32,
+            "doo_v1_" + "a" * 32,
+            "pplx-" + "a" * 32,
+            "xai-" + "a" * 32,
+            "ntn_" + "a" * 32,
+            "pypi-" + "a" * 32,
+            "r8_" + "a" * 32,
+            "mem0_" + "a" * 24,
+            "fpk_" + "a" * 24,
+            "syt_" + "a" * 24,
+            "glcbt-synthetic1234567890",
+            "glsoat-synthetic1234567890",
+            "gldt-synthetic1234567890",
+            "glrt-synthetic1234567890",
+            "glrtr-synthetic1234567890",
+            "glptt-synthetic1234567890",
+            "glft-synthetic1234567890",
+            "glimt-synthetic1234567890",
+            "glwt-synthetic1234567890",
+            "gloas-synthetic1234567890",
+            "glagen-synthetic1234567890",
+            "glffct-synthetic1234567890",
+            "glc_eysynthetic1234567890",
+            "glsa_synthetic1234567890",
+            "fal_synthetic1234567890",
+            "fc-synthetic1234567890",
+            "am_synthetic1234567890",
+            "tvly-synthetic1234567890",
+            "exa_synthetic1234567890",
+            "brv_synthetic1234567890",
+            "fw-synthetic1234567890",
+            "fw_synthetic1234567890",
+            "bb_liv_synthetic1234567890",
+            "pk-lf-synthetic1234567890",
+            "gAAAAABsynthetic1234567890",
+            "1//0synthetic1234567890x",
+            "Authorization: Bearer abc+def/123=",
+            "Bearer abc+def/123=",
+            "alice\u200b@example.com",
+            "contact alice\u200c@example.com",
+            "alice@exa\u200bmple.com",
+            "api\u200b_key=synthetic123456",
+            "sk-\u200bproj-1234567890abcdef1234",
+            "pass\u200bword=SyntheticPass99",
+        )
+        for i, sample in enumerate(blocked):
+            with self.subTest(sample=sample):
+                self.assertTrue(ax._contains_secret(sample), sample)
+                self.p.on_turn_start(i + 1, "Remember " + sample)
+                self.p.sync_turn("Remember " + sample, "")
+                self.assertEqual(
+                    self.call("remember", text="Benign note").get("error"),
+                    "secret_refused",
+                )
+        self.assertFalse(self.items())
+
+        benign = (
+            "https://user:@localhost/path",
+            "https://user@localhost/path",
+            "https://:@localhost/path",
+            "https://example.com/docs",
+            "asian market outlook for 2027",
+            "asiaimplementationguide",
+            "gaaaabbbbbcccccdddddeeeee",
+            "build_passes=3",
+            "my_compass=north",
+            "bypass=true",
+            "pass=true",
+            "pass=ok",
+            "pass=passed",
+            "pass=failed",
+            "otp_enabled=true",
+            "pin_length=4",
+            "auth_key_path=/etc/ssh/id_example",
+            "token_count=42",
+            "password_policy=strict",
+        )
+        for sample in benign:
+            with self.subTest(benign=sample):
+                self.assertFalse(ax._contains_secret(sample), sample)
+
+        # Confirm sync_turn refuses DB_PWD + ASIA and empty-username Redis URLs end to end.
+        for i, msg in enumerate((
+            "Remember that synthetic service uses DB_PWD=FakeAudit99 and temp key ASIAIOSFODNN7EXAMPLE.",
+            "Remember my cache is redis://:FakeAuditPass99@localhost:6379/0",
+        )):
+            self.p.on_turn_start(200 + i, msg)
+            self.p.sync_turn(msg, "")
+        self.assertFalse(self.items())
 
     def test_worker_thread_revision_allows_active_turn_blocks_stale_context(self):
         import threading

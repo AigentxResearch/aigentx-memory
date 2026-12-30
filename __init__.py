@@ -38,9 +38,26 @@ _SECRET_RE = re.compile(
     r"(?<![A-Za-z])h?sk-[A-Za-z0-9_\-]{8,}|sk-[A-Za-z0-9_\-]{20,}|"
     r"ssh-(?:rsa|ed25519|ecdsa)\s+AAAA|"
     r"(?:(?-i:AIza)|(?<![A-Za-z0-9_-])AIza)[0-9A-Za-z_\-]{10,}|"
-    r"AIza[0-9A-Za-z_\-]{35,}|AKIA[0-9A-Z]{16}|"
+    r"AIza[0-9A-Za-z_\-]{35,}|AKIA[0-9A-Z]{16}|(?-i:\bASIA[0-9A-Z]{16}\b)|"
     r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprsce]-[A-Za-z0-9\-]{10,}|"
-    r"Bearer(?:\s*[:=]\s*|\s+)[A-Za-z0-9_\-\.=]{10,}|"
+    r"(?<![A-Za-z0-9_])(?:"
+    r"(?-i:GOCSPX)-[A-Za-z0-9_\-]{20,}|"
+    r"do[po]_v1_[A-Za-z0-9]{20,}|"
+    r"pplx-[A-Za-z0-9]{20,}|"
+    r"xai-[A-Za-z0-9_\-]{20,}|"
+    r"ntn_[A-Za-z0-9]{20,}|"
+    r"pypi-[A-Za-z0-9_\-]{20,}|"
+    r"r8_[A-Za-z0-9]{20,}|"
+    r"(?:mem0|fpk|syt|fal|exa|brv)_[A-Za-z0-9_\-]{16,}|"
+    r"(?:fc|tvly|pk-lf)-[A-Za-z0-9_\-]{16,}|"
+    r"am_[A-Za-z0-9]{16,}|"
+    r"fw[-_][A-Za-z0-9_\-]{16,}|"
+    r"bb_liv_[A-Za-z0-9_\-]{16,}|"
+    r"gl(?:agen|soat|ffct|oas|dt|rt|rtr|cbt|ptt|ft|imt|wt)-[A-Za-z0-9_\-.]{12,}|"
+    r"gl(?:c_ey|sa_)[A-Za-z0-9_\-.]{12,}|"
+    r"(?-i:gAAAA)[A-Za-z0-9_\-=]{20,}|"
+    r"1//0[A-Za-z0-9_\-]{20,})|"
+    r"Bearer(?:\s*[:=]\s*|\s+)[A-Za-z0-9_\-\.+/=]{10,}|"
     r"Authorization\s*:\s*Basic\s+[A-Za-z0-9+/=]{8,}|"
     r"\bAuthorization\s*:\s*Token\s+\S+|"
     r"(?-i:\bBasic\s+(?=[A-Za-z0-9+/=]*=)[A-Za-z0-9+/=]{16,}(?<==)|\bBasic\s+(?=[A-Za-z0-9+/]*[0-9])(?=[A-Za-z0-9+/]*[A-Z])(?=[A-Za-z0-9+/]*[a-z])[A-Za-z0-9+/=]{16,})|"
@@ -487,7 +504,7 @@ _URL_AUTH_END = re.compile(r"[/?#\s]")
 
 
 def _has_url_credential(text: str) -> bool:
-    """Linear-time equivalent of ``\\w+://[^/\\s]+:[^/\\s]+@`` (handles overlaps)."""
+    """Linear-time equivalent of ``\\w+://[^/\\s]*:[^/\\s]+@`` (handles overlaps and empty usernames)."""
     n = len(text)
     pos = 0
     while True:
@@ -500,7 +517,7 @@ def _has_url_credential(text: str) -> bool:
         if idx > 0 and (text[idx - 1].isalnum() or text[idx - 1] == "_"):
             authority = text[start:end]
             at = authority.rfind("@")
-            if at >= 2 and ":" in authority[1 : at - 1]:
+            if at >= 2 and ":" in authority[: at - 1]:
                 return True
         pos = end - 1 if end > start + 1 else start
 
@@ -718,19 +735,24 @@ _SENSITIVE_FIELD = re.compile(
     r"""(?:access[_ -]?|refresh[_ -]?|auth[_ -]?|bot[_ -]?|session[_ -]?|bearer[_ -]?|id[_ -]?|csrf[_ -]?)?token|"""
     r"""passphrase|pin|otp|private[_ -]?key)"""
     r"""\b["']?\s*[:=]\s*\S|"""
+    r"""\bpass\b["']?\s*[:=]\s*(?!(?:true|false|yes|no|ok|passed|failed)\b)\S|"""
     r"""\b(?:AQ\.|[rs]k_(?:live|test)_|whsec_|hf_|gsk_|glpat-|npm_|(?-i:SG\.)|(?-i:ya29\.))[\w.\-]{10,}"""
 )
-_TOKEN_FIELD_SUFFIX = re.compile(r"""(?i)(?:token|pass)\b["']?\s*[:=]\s*\S""")
+_TOKEN_FIELD_SUFFIX = re.compile(
+    r"""(?i)(?:token|pass|pwd|auth[_ -]?key|secret[_ -]?key|private[_ -]?key|signing[_ -]?key|"""
+    r"""master[_ -]?key|encryption[_ -]?key|ssh[_ -]?key|access[_ -]?key[_ -]?id|pin|otp)\b["']?\s*[:=]\s*\S"""
+)
+_INVISIBLE_FORMAT_RE = re.compile(r"[\u00ad\u200b-\u200f\u2060\ufeff]")
 
 
 def _has_prefixed_token_field(text: str) -> bool:
-    """Scan prefixed *_token and *_pass assignments without retrying every prefix."""
+    """Scan prefixed sensitive field assignments without retrying every prefix."""
     for match in _TOKEN_FIELD_SUFFIX.finditer(text):
         pos = match.start()
-        if pos < 2 or text[pos - 1] not in "_-":
+        if pos < 2 or text[pos - 1] not in "_-.":
             continue
         i = pos - 1
-        while i >= 0 and text[i] in "_-":
+        while i >= 0 and text[i] in "_-.":
             sep_pos = i
             j = sep_pos - 1
             while j >= 0 and text[j].isalnum() and text[j].isascii():
@@ -744,7 +766,9 @@ def _has_prefixed_token_field(text: str) -> bool:
 
 
 def _contains_secret(text: str) -> bool:
-    normalized = unicodedata.normalize("NFKC", text or "").replace('\\"', '"')
+    normalized = _INVISIBLE_FORMAT_RE.sub(
+        "", unicodedata.normalize("NFKC", text or "")
+    ).replace('\\"', '"')
     # Only complete sentences qualify; never exempt an arbitrary field value.
     if re.fullmatch(
         r"my (?:api key is stored (?:safely|in 1Password vault)|token is expired)[.!]?",
