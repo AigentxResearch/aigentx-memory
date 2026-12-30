@@ -126,7 +126,7 @@ Use `Forget #12`, `Forget #12 and #15` or `Restore #9` with explicit IDs. An ord
 
 ## Operator console
 
-Use the Python environment that runs Hermes (`hermes_sdk.memory` and SQLite 3.35+ with FTS5). Run `python dashboard.py --home /path/to/profile` for health. Without a selector, the console uses the configured project or global scope, not an inferred chat directory. `scopes` reports active counts by opaque scope ID, without fact text.
+Use the Python environment that runs Hermes (`hermes_sdk.memory` and SQLite 3.35+ with FTS5). Run `python dashboard.py --home /path/to/profile` for health. Without a selector, the console uses the configured project or global scope, not an inferred chat directory. `scopes` reports active counts by opaque scope ID, without fact text. Run it without `--workspace` or `--global`. The console refuses symbolic links for the database and settings file.
 
 ```sh
 python dashboard.py --home /path/to/profile scopes
@@ -135,7 +135,7 @@ python dashboard.py --home /path/to/profile --global list
 python dashboard.py --home /path/to/profile --workspace /path/to/project edit 12 --review-days 30 --verified
 ```
 
-Actions: `list [1–50]`, `history ID`, `edit ID` (active keyed settings), `restore ID`, `forget ID` or `purge ID`. Edits keep the review date unless overridden. Only pass `--verified` after checking the new value. Prompts go to stderr; stdout is JSON. Protected content cannot be displayed or edited. Forget hides a fact; purge requires typed confirmation and removes the setting and its versions from current database tables. Neither clears existing prompts, Git history, backups or independent copies, or guarantees forensic deletion. Do not share output.
+Actions: `list [1–50]`, `history ID`, `edit ID` (active keyed settings), `restore ID`, `forget ID` or `purge ID`. For piped edits, send one UTF-8 line (with or without a BOM). Edits keep the review date unless overridden. Only pass `--verified` after checking the new value. Prompts go to stderr; stdout is JSON. Protected content cannot be displayed or edited. Forget hides a fact; purge requires typed confirmation and removes the setting and its versions from current database tables. Neither clears existing prompts, Git history, backups or independent copies, or guarantees forensic deletion. Do not share output.
 
 Back up the database before updating (see [Backup](#backup)). First open adds columns and indexes; restore a matched backup of code and database if reverting. This plugin has no updater of its own — updates are manual commands (see [Updating](#updating)), unless your Hermes host's plugin auto-update is turned on. Never publish the profile or its Git history. Only source files, documentation, and synthetic tests belong in distribution.
 

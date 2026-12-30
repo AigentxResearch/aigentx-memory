@@ -2,6 +2,69 @@ from test_regressions import ProviderCase
 
 
 class CaptureIntent(ProviderCase):
+    def test_abbreviation_does_not_join_sentences(self):
+        for i, text in enumerate((
+            "Remember the office is on Birch St. Bring water",
+            "Remember my preferred title is Dr. Bring water",
+            "Remember Mr. Bring water",
+            "Remember my favorite city is St. Bring water",
+            "Remember the abbreviation is St. Louis is nearby",
+        )):
+            with self.subTest(text=text):
+                self.open(agent_workspace=f"boundary-{i}")
+                self.p.on_turn_start(1, text)
+                self.p.sync_turn(text, "")
+                self.assertFalse(self.items())
+
+    def test_sync_abbreviations(self):
+        for i, text in enumerate(("Remember Mr. Patel is our lead",
+                                  "Remember my favorite city is St. Louis")):
+            with self.subTest(text=text):
+                self.open(agent_workspace=f"abbr-{i}")
+                for extra in (". Another sentence", ". Do not save this", "?", ". Today only"):
+                    self.p.on_turn_start(1, text + extra)
+                    self.p.sync_turn(text + extra, "")
+                    self.assertFalse(self.items())
+                self.p.on_turn_start(2, text)
+                self.p.sync_turn(text, "")
+                self.assertEqual([r["text"] for r in self.items()], [text])
+
+    def test_url_question_boundary(self):
+        url = "https://example.com/a?b=1"
+        for mode in ("smart", "manual"):
+            for i, tail in enumerate(("?what do you think", "?How do I use it", "?why now")):
+                with self.subTest(mode=mode, tail=tail):
+                    self.open(agent_workspace=f"url-{mode}-{i}", mode=mode)
+                    turn = "Remember my docs URL is " + url + tail
+                    self.p.on_turn_start(1, turn)
+                    self.p.sync_turn(turn, "")
+                    self.p.on_memory_write("add", "memory", "Docs bookmark")
+                    self.assertEqual(self.call("remember", text="Docs bookmark").get("error"),
+                                     "capture_blocked")
+                    self.assertFalse(self.items())
+        for i, tail in enumerate(("", "?x=y", "?what=docs", "?what")):
+            with self.subTest(query=tail):
+                self.open(agent_workspace=f"query-{i}")
+                turn = "Remember my docs URL is " + url + tail
+                self.p.on_turn_start(1, turn)
+                self.p.sync_turn(turn, "")
+                self.assertEqual([r["text"] for r in self.items()], [turn])
+
+    def test_sync_line_endings(self):
+        for i, newline in enumerate(("\n", "\r\n", "\r")):
+            with self.subTest(newline=newline):
+                self.open(agent_workspace=f"lines-{i}")
+                start = "Remember my editor is Cobalt"
+                for suffix in (newline + "another paragraph", "- another item", "1. next"):
+                    turn = start + newline + suffix
+                    self.p.on_turn_start(1, turn)
+                    self.p.sync_turn(turn, "")
+                    self.assertFalse(self.items())
+                turn = start + " \t" + newline + "  for coding"
+                self.p.on_turn_start(2, turn)
+                self.p.sync_turn(turn, "")
+                self.assertEqual([r["text"] for r in self.items()], [start + " for coding"])
+
     def test_clear_requests_and_uncertain_turns(self):
         requests = (
             'Remember that I prefer tea', 'Yaad rakho mujhe chai pasand hai',

@@ -33,11 +33,16 @@ _SECRET_RE = re.compile(
     # ordinary sentences; "password hunter2xyz99" is a leaked secret.
     r"api[_ \-]?key\s+(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{12,}|"
     r"(?:password|passwd)\s+(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{8,}|secret\s*[:=]\s*\S+|"
-    r"sk-[A-Za-z0-9_\-]{8,}|BEGIN [A-Z ]*PRIVATE KEY|ssh-(?:rsa|ed25519|ecdsa)\s+AAAA|"
-    r"AIza[0-9A-Za-z_\-]{10,}|AKIA[0-9A-Z]{16}|"
+    # Short prefixes inside prose (task-oriented, foo-aiza1234567890)
+    # are ambiguous. Keep matching long tokens and canonical AIza anywhere.
+    r"(?<![A-Za-z])h?sk-[A-Za-z0-9_\-]{8,}|sk-[A-Za-z0-9_\-]{20,}|"
+    r"ssh-(?:rsa|ed25519|ecdsa)\s+AAAA|"
+    r"(?:(?-i:AIza)|(?<![A-Za-z0-9_-])AIza)[0-9A-Za-z_\-]{10,}|"
+    r"AIza[0-9A-Za-z_\-]{35,}|AKIA[0-9A-Z]{16}|"
     r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprsce]-[A-Za-z0-9\-]{10,}|"
     r"Bearer(?:\s*[:=]\s*|\s+)[A-Za-z0-9_\-\.=]{10,}|"
     r"Authorization\s*:\s*Basic\s+[A-Za-z0-9+/=]{8,}|"
+    r"\bAuthorization\s*:\s*Token\s+\S+|"
     r"(?-i:\bBasic\s+(?=[A-Za-z0-9+/=]*=)[A-Za-z0-9+/=]{16,}(?<==)|\bBasic\s+(?=[A-Za-z0-9+/]*[0-9])(?=[A-Za-z0-9+/]*[A-Z])(?=[A-Za-z0-9+/]*[a-z])[A-Za-z0-9+/=]{16,})|"
     r"\b(?:set-)?cookie\s*:\s*[^\s;]+=\S+|"
     r"https://hooks\.slack\.com/services/[A-Za-z0-9_/-]{20,}|"
@@ -46,24 +51,30 @@ _SECRET_RE = re.compile(
     r"eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,})",
     re.IGNORECASE,
 )
+# Consume each possible header once, even if it contains several BEGINs.
+# Searching inside these disjoint runs keeps long key types supported.
+_KEY_HEADER = re.compile(r"BEGIN [A-Z ]*", re.I)
+_PRIVATE_KEY = re.compile(r"PRIVATE KEY", re.I)
+
 # Match host-redacted credential masks (e.g. "sk-pro...1234", "sk_liv...1234",
 # "github...lmno", "Bearer [redacted]") without flagging ordinary prose ellipses
 # like "loading...done".
 _REDACTED_SECRET_RE = re.compile(
     r"(?<![A-Za-z0-9_])(?:"
-    r"sk-(?:proj|ant|live|test|org|svc)?[A-Za-z0-9_\-]{0,6}\.\.\.[A-Za-z0-9_\-+=]{2,}|"
+    r"sk-(?:proj|ant|live|test|org|svc)?[A-Za-z0-9_\-]{0,7}\.\.\.[A-Za-z0-9_\-+=]{2,}|"
     r"(?:sk_[A-Za-z0-9_]{3}|rk_(?:liv|tes)|ctx7sk|bb_liv|dop_v1|doo_v1|"
     r"GOCSPX|eyJhbG|pk-lf-|xapp-\d|xox[a-eprs]-[A-Za-z0-9]|gAAAA[A-Za-z0-9_=-]|1//0[A-Za-z0-9_\-]{2}|"
     r"GR1348|glagen|glsoat|glffct|glc_ey|glsa_[A-Za-z0-9]|gloas-|gldt-[A-Za-z0-9]|"
     r"glrt-[A-Za-z0-9]|glrtr-|glcbt-|glptt-|glft-[A-Za-z0-9]|glimt-|glwt-[A-Za-z0-9]|"
     r"pplx-[A-Za-z0-9]|fal_[A-Za-z0-9]{2}|fc-[A-Za-z0-9]{3}|r8_[A-Za-z0-9]{3}|pypi-[A-Za-z0-9]|"
     r"am_[A-Za-z0-9]{3}|tvly-[A-Za-z0-9]|exa_[A-Za-z0-9]{2}|syt_[A-Za-z0-9]{2}|"
-    r"hsk-[A-Za-z0-9]{2}|mem0_[A-Za-z0-9]|brv_[A-Za-z0-9]{2}|xai-[A-Za-z0-9]{2}|"
+    r"hsk-[A-Za-z0-9_\-]{2,7}|mem0_[A-Za-z0-9]|brv_[A-Za-z0-9]{2}|xai-[A-Za-z0-9]{2}|"
     r"ntn_[A-Za-z0-9]{2}|fw-[A-Za-z0-9]{3}|fw_[A-Za-z0-9]{3}|fpk_[A-Za-z0-9]{2})"
     r"\.\.\.[A-Za-z0-9_\-+=]{2,}|"
     r"(?:github|retain)\.\.\.[A-Za-z0-9_\-+=]{4}(?![A-Za-z0-9_\-+=])|"
-    r"(?:gh[pousr]_|github_pat_|glpat-|xox[baprsce]-|AKIA|hf_|gsk_|whsec_|npm_|AIza|[rs]k_(?:live|test)_|SG\.|ya29\.|AQ\.|retaindb_)"
-    r"[A-Za-z0-9_\-.]{0,10}\.\.\.[A-Za-z0-9_\-+=]{2,})|"
+    r"(?:(?:gh[pousr]_|github_pat_)[A-Za-z0-9_\-.]{0,19}|AKIA[A-Za-z0-9_\-.]{0,15}|"
+    r"(?:glpat-|xox[baprsce]-|hf_|gsk_|whsec_|npm_|AIza|[rs]k_(?:live|test)_|SG\.|ya29\.|AQ\.|retaindb_)"
+    r"[A-Za-z0-9_\-.]{0,10})\.\.\.[A-Za-z0-9_\-+=]{2,})|"
     r"\b(?:Authorization|Proxy-Authorization)\s*:\s*(?:Bearer|Basic|Token)\s+(?:\*{3,}|\[redacted\]|[A-Za-z0-9_\-.+/=]{2,}\.\.\.[A-Za-z0-9_\-+=]{2,})|"
     r"\bBearer\s+(?:\*{3,}|\[redacted\]|[A-Za-z0-9_\-.+/=]{2,}\.\.\.[A-Za-z0-9_\-+=]{2,})|"
     r"\b(?:openai|anthropic|aws|stripe|github|gitlab|slack|api|secret|access|auth|private|signing)[_ -]?key"
@@ -361,6 +372,19 @@ def _mixed_statement(text):
     return fact
 
 
+def _without_urls(text):
+    def punctuation(match):
+        url = match[0]
+        # A second '?' is legal query data. Keep it visible only when it
+        # introduces a question word that continues outside the URL token.
+        if (match.end() < len(text) and url.count("?") > 1
+                and re.search(r"\?(?:what|why|how|when|where|who|which|kya|kaise|kab)$", url, re.I)):
+            return "?"
+        return url[-1] if url[-1] in "?.!" else ""
+
+    return re.sub(r"https?://\S+", punctuation, text)
+
+
 def _uncertain_capture(text):
     request = _MANUAL_SAVE.match(text) or _LOCAL_REQUEST.match(text)
     if request:
@@ -368,11 +392,7 @@ def _uncertain_capture(text):
         # A standalone personal aside is not a duration qualifier. Do not
         # discard suffixes such as "Only for today" or "Today only".
         text = re.sub(r'(?<=[.!])\s+today I (?:am|feel) [\w -]{1,60}[.!]?$', '', text, flags=re.I)
-    text_no_urls = re.sub(
-        r"https?://\S+",
-        lambda m: m[0][-1] if m[0][-1] in "?.!" else "",
-        text,
-    )
+    text_no_urls = _without_urls(text)
     return _UNCERTAIN.search(text) or (
         '?' in text_no_urls
         and not re.fullmatch(
@@ -394,7 +414,9 @@ _TRIGGER = re.compile(
     re.I,
 )
 _RISK = re.compile(
-    r"\b(?:phone|mobile|contact|whatsapp|aadhaar|ssn)(?:\s+(?:no|number))?\s*(?:is|hai|:|=)?\s*(?!(?:19|20)\d{2}-\d{2}-\d{2}\b)\+?\d[\d ().-]{6,}\d|"
+    r"\b(?:phone|mobile|contact|whatsapp|aadhaar|ssn)(?:\s+(?:no|number))?(?:\s*(?:is|hai|:|=))?\s*"
+    r"(?:(?:19|20)\d{2}-\d{2}-\d{2}\b[ \t,:]+)?(?!(?:19|20)\d{2}-\d{2}-\d{2}\b)"
+    r"(?:\+?\d|\(\d{2,4}\))[\d ().-]{6,}\d|"
     r"\b(?:passphrase|token|otp|pin|auth[_ -]?key|pwd|private[_ -]?key|recovery[_ -]?code)\s*[:=]\s*\S+|"
     r"\b(?:password|passwd|api[_ -]?key|secret|token|pin|otp)\s+(?:is|hai)\s+\S+|"
     r"\b\d{7,11}:[\w-]{25,}|\b(?:\d[ -]?){13,19}\b|"
@@ -692,16 +714,17 @@ def _as_json_list(raw: Any) -> List[str]:
 
 _SENSITIVE_FIELD = re.compile(
     r"""(?ix)\b(?:api[_ -]?key|aws[_ -]?secret[_ -]?access[_ -]?key|signing[_ -]?key|password|passwd|pwd|db[_ -]?pass|secret|client[_ -]?secret|"""
+    r"""(?:aws[_ -]?)?(?:secret[_ -]?key|access[_ -]?key[_ -]?id)|(?:master|encryption|ssh)[_ -]?key|"""
     r"""(?:access[_ -]?|refresh[_ -]?|auth[_ -]?|bot[_ -]?|session[_ -]?|bearer[_ -]?|id[_ -]?|csrf[_ -]?)?token|"""
     r"""passphrase|pin|otp|private[_ -]?key)"""
     r"""\b["']?\s*[:=]\s*\S|"""
     r"""\b(?:AQ\.|[rs]k_(?:live|test)_|whsec_|hf_|gsk_|glpat-|npm_|(?-i:SG\.)|(?-i:ya29\.))[\w.\-]{10,}"""
 )
-_TOKEN_FIELD_SUFFIX = re.compile(r"""(?i)token\b["']?\s*[:=]\s*\S""")
+_TOKEN_FIELD_SUFFIX = re.compile(r"""(?i)(?:token|pass)\b["']?\s*[:=]\s*\S""")
 
 
 def _has_prefixed_token_field(text: str) -> bool:
-    """Linear-time equivalent of ``\\b(?:[a-z0-9]+[_-])+token\\b["']?\\s*[:=]\\s*\\S``."""
+    """Scan prefixed *_token and *_pass assignments without retrying every prefix."""
     for match in _TOKEN_FIELD_SUFFIX.finditer(text):
         pos = match.start()
         if pos < 2 or text[pos - 1] not in "_-":
@@ -781,6 +804,8 @@ def _contains_secret(text: str) -> bool:
         _SENSITIVE_FIELD.search(normalized)
         or _has_prefixed_token_field(normalized)
         or _SECRET_RE.search(normalized)
+        or any(_PRIVATE_KEY.search(normalized, run.start(), run.end())
+               for run in _KEY_HEADER.finditer(normalized))
         or _REDACTED_SECRET_RE.search(normalized)
         or _RISK.search(normalized)
         or _has_email_address(normalized)
@@ -826,6 +851,33 @@ def _exact_turn_key(text):
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+
+def _read_console_settings(path):
+    try:
+        expected = path.lstat()
+    except FileNotFoundError:
+        return {}
+    if not stat.S_ISREG(expected.st_mode):
+        raise ValueError
+
+    def opener(name, flags):
+        # Don't follow a replacement link or block on a swapped-in FIFO.
+        flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        return os.open(name, flags)
+
+    with open(path, encoding="utf-8-sig", opener=opener) as stream:
+        # Verify the actual descriptor before reading, even without O_NOFOLLOW.
+        opened = os.fstat(stream.fileno())
+        current = path.lstat()
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or not stat.S_ISREG(current.st_mode)
+            or not os.path.samestat(expected, opened)
+            or not os.path.samestat(opened, current)
+        ):
+            raise ValueError
+        return json.load(stream)
 
 
 class AigentxMemoryProvider(MemoryProvider):
@@ -895,9 +947,12 @@ class AigentxMemoryProvider(MemoryProvider):
         options = Path(hermes_home) / "aigentx-settings.json"
         self.settings_error = None
         try:
-            settings = (
-                json.loads(options.read_text("utf-8-sig")) if options.exists() else {}
-            )
+            if kwargs.get("reject_linked_settings"):
+                settings = _read_console_settings(options)
+            else:
+                settings = (
+                    json.loads(options.read_text("utf-8-sig")) if options.exists() else {}
+                )
             if not isinstance(settings, dict) or not isinstance(
                 settings.get("auto_recall", True), bool
             ):
@@ -1869,46 +1924,29 @@ class AigentxMemoryProvider(MemoryProvider):
                 body = " ".join([f["text"], *f["tags"], *es])
                 common = words.intersection(_search_terms(_tokens(body)))
                 specific = common - _GENERIC_TOKENS
-                # Two overlapping pairs can be just one shared prefix. For
-                # pair-only matches require a whole segmented phrase on at
-                # least one side, not merely several windows into a prefix.
-                if not entity and len(specific) > 1 and all(
+                # Apply the same whole-pair test whether one or several pairs
+                # match. Overlapping windows into a longer compound are weak
+                # evidence unless a whole longer phrase also matches.
+                if not entity and specific and all(
                     len(w) == 2 and _HAN_PAIR.match(w) for w in specific
                 ):
-                    left, right = (_HAN_FILLER.sub(' ', s) for s in (query, body))
+                    left, right = (_HAN_FILLER.sub(" ", s) for s in (query, body))
+                    # Check raw words first: 吧 can be part of 网吧 or 酒吧.
+                    normalized = [re.sub(r"[吗呢吧啊]+", " ", s) for s in (left, right)]
                     has_whole_pair = any(
-                        not _HAN_FILLER.fullmatch(term)
-                        and re.search(
-                            rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])",
-                            query,
+                        not _HAN_FILLER.fullmatch(term) and all(
+                            re.search(rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])", s)
+                            for s in segments
                         )
-                        and re.search(
-                            rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])",
-                            body,
-                        )
+                        for segments in ((query, body), normalized)
                         for term in specific
                     )
-                    if not has_whole_pair and not any(
+                    if not has_whole_pair and (len(specific) == 1 or not any(
                         run in other
                         for source, other in ((left, right), (right, left))
                         for run in re.findall(r'[\u3400-\u9fff]{3,}', source)
-                    ):
+                    )):
                         continue
-                # A lone pair inside two longer compounds is weak evidence.
-                # A complete Han run delimited by kana or stripped filler words
-                # (e.g. 朝食 or 红色 after 喜欢 / before 吗) can stand alone.
-                if len(specific) == 1 and not entity:
-                    term = next(iter(specific))
-                    if len(term) == 2 and _HAN_PAIR.match(term):
-                        left, right = (
-                            re.sub(r"[吗呢吧啊]+", " ", _HAN_FILLER.sub(" ", s))
-                            for s in (query, body)
-                        )
-                        boundary = rf"(?<![\u3400-\u9fff]){term}(?![\u3400-\u9fff])"
-                        if _HAN_FILLER.fullmatch(term) or not (
-                            re.search(boundary, left) and re.search(boundary, right)
-                        ):
-                            continue
                 topical = _topics(body) & topics
                 if automatic and gate_topics and not (_topics(body) & gate_topics):
                     continue
@@ -2098,6 +2136,8 @@ class AigentxMemoryProvider(MemoryProvider):
                 if _exact_turn_key(text) == turn.message_key:
                     self._save_statement(turn)
                 return
+            # Compare the original turn key before folding line endings.
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
             if (
                 re.search(r"\n[^\S\n]*\n", text)
                 or re.search(r"[.!?。！।]\s*\n|\n\s*(?:[-*#>]|\d+\.)", text)
@@ -2107,11 +2147,7 @@ class AigentxMemoryProvider(MemoryProvider):
                 text = re.sub(r"[ \t]*\n[ \t]*", " ", text)
             localized = _LOCAL_REQUEST.match(text)
             trigger = localized or _TRIGGER.match(text)
-            text_no_urls = re.sub(
-                r"https?://\S+",
-                lambda m: m[0][-1] if m[0][-1] in "?.!" else "",
-                text,
-            )
+            text_no_urls = _without_urls(text)
             if not trigger or _uncertain_capture(text) or re.search(
                 r"\?|\b(?:kya|kaise|kab|remember to|tomorrow|aaj|today|for now|temporarily)\b",
                 text_no_urls,
@@ -2135,8 +2171,20 @@ class AigentxMemoryProvider(MemoryProvider):
                 "is",
             }:
                 return
-            if (not localized and len(text.split()) < 3) or re.search(r"[.!。！।]\s*\S" if localized else r"[.!]\s+\S", text):
+            if localized:
+                if re.search(r"[.!。！।]\s*\S", text):
+                    return
+            elif len(text.split()) < 3:
                 return
+            elif re.search(r"[.!]\s+\S", text):
+                # Require a complete titled subject + predicate or city name.
+                # Capitalization alone could start an unrelated sentence.
+                if not request.endswith("remember") or not re.fullmatch(
+                    r"(?:(?:Mr|Mrs|Ms|Dr)\. +[A-Z][a-z]+ +is +[^.!]+|"
+                    r"(?i:my +(?:favou?rite +)?city +is +)St\. +[A-Z][a-z]+)[.!]?",
+                    text[trigger.end():].strip(),
+                ):
+                    return
             kind = "preference" if re.search(r"pasand|prefer", text, re.I) else "fact"
             self._add_fact(text, kind=kind, source="user", trust=0.95, turn=turn)
         except Exception:
