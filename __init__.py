@@ -188,6 +188,10 @@ _UNTRUSTED = re.compile(
     r"@file:|attached context|```|<memory-context|<system|^\s*>|ignore (?:all |any )?(?:previous|prior) instructions",
     re.I | re.M | re.S,
 )
+_RUNTIME_MEMORY_NOUN = (
+    r"(?:cach(?:es?|ing)|buffers?|pools?|heaps?|allocators?|limits?|usage|"
+    r"footprint|leaks?|pressure|overhead|tables?|queues?|databases?|dbs?)"
+)
 _DENY = re.compile(
     r"(?:याद|सेव|सहेज|दर्ज)\s*(?:मत|नहीं|न)\s*(?:रख|कर|कीज)|"
     r"(?:मत|नहीं|न)\s*(?:याद रख|सेव कर|सहेज)|"
@@ -207,11 +211,17 @@ _DENY = re.compile(
     r"(?:add|put|write|commit|keep)\s+"
     r"(?:(?:this|that|it|anything|"
     r"(?:(?:this|that|these|those|my|any|such)(?:\s+personal)?|personal)\s+"
-    r"(?:details?|info(?:rmation)?|facts?|preferences?|notes?|profile))\b[^.!?\n]{0,40}\bmemory\b|"
+    r"(?:details?|info(?:rmation)?|facts?|preferences?|notes?|profile))\b[^.!?\n]{0,40}"
+    r"(?:\b(?:your|long[- ]term|saved)\s+memory\b|\bmemory\b(?!(?:[ \t]+|-)"
+    + _RUNTIME_MEMORY_NOUN
+    + r"\b))|"
     r"[^.!?\n]{0,40}\b(?:to|in|into)\s+(?:your\s+(?:long[- ]term\s+|saved\s+)?|(?:long[- ]term|saved)\s+)memory\b))|"
     r"\bkeep\s+(?:this|it|that|anything|"
     r"(?:(?:this|that|these|those|my|any|such)(?:\s+personal)?|personal)\s+"
-    r"(?:details?|info(?:rmation)?|facts?|preferences?|notes?|profile))\s+out of (?:your )?(?:long[- ]term )?memory\b|"
+    r"(?:details?|info(?:rmation)?|facts?|preferences?|notes?|profile))\s+out of "
+    r"(?:(?:your\s+(?:long[- ]term\s+)?|long[- ]term\s+)memory\b|memory\b(?!(?:[ \t]+|-)"
+    + _RUNTIME_MEMORY_NOUN
+    + r"\b))|"
     r"\bmemory\s+(?:mein|me|mai|main)\s+(?:(?:add|daal\w*|dal\w*|save|store|rakh\w*|likh\w*)\s+"
     r"(?:mat|mt|na(?:\s+karo|\s+karna|\s+karein)?|nahi|nhi)|"
     r"(?:mat|mt|na|nahi|nhi)\s+(?:add|daal\w*|dal\w*|save|store|rakh\w*|likh\w*))\b|"
