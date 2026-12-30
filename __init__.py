@@ -540,6 +540,13 @@ _HAN_FILLER = re.compile(
 )
 _HAN_PAIR = re.compile(r"(?=([\u3400-\u9fff]{2}))")
 _ROMAN_VARIANTS = {"naashte": "nashte", "naashta": "nashta", "daftaar": "daftar"}
+_SPELLINGS = {"favourite": "favorite", "colour": "color",
+              "favourites": "favorites", "colours": "colors"}
+
+
+def _ranking_words(terms):
+    # One vote per word, even when the model queries both spellings.
+    return {_SPELLINGS.get(term, term) for term in terms}
 
 
 def _search_terms(tokens):
@@ -1876,6 +1883,11 @@ class AigentxMemoryProvider(MemoryProvider):
             # Bound expansions separately; never turn a pair into an entity alias.
             words.update(sorted(_search_terms(tokens) - set(tokens))[:48])
             expand.update(words)
+            # Existing indexes contain literal spellings. Query both forms
+            # without rewriting stored text, setting keys or entity aliases.
+            words = _ranking_words(words)
+            expand.update(words)
+            expand.update(uk for uk, us in _SPELLINGS.items() if us in words)
             exact = {term for term in aliases if term.startswith("axexact")}
             # Filter visibility before limiting each pool. Only hydrate the
             # winning IDs, never every entity-bearing record in this profile.
@@ -1922,8 +1934,12 @@ class AigentxMemoryProvider(MemoryProvider):
                         if matches[e] == 2:
                             exact_entities.add(e)
                 body = " ".join([f["text"], *f["tags"], *es])
-                common = words.intersection(_search_terms(_tokens(body)))
+                common = words.intersection(_ranking_words(_search_terms(_tokens(body))))
                 specific = common - _GENERIC_TOKENS
+                if (not entity and specific in ({"favorite"}, {"favorites"})
+                        and words - _GENERIC_TOKENS - {"favorite", "favorites", "user", "my"}):
+                    # A favourite breakfast is unrelated to a favourite colour.
+                    continue
                 # Apply the same whole-pair test whether one or several pairs
                 # match. Overlapping windows into a longer compound are weak
                 # evidence unless a whole longer phrase also matches.
