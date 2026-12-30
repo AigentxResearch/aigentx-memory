@@ -190,7 +190,7 @@ _UNTRUSTED = re.compile(
 )
 _RUNTIME_MEMORY_NOUN = (
     r"(?:cach(?:es?|ing)|buffers?|pools?|heaps?|allocators?|limits?|usage|"
-    r"footprint|leaks?|pressure|overhead|tables?|queues?|databases?|dbs?)"
+    r"footprint|leaks?|pressure|overhead)"
 )
 _DENY = re.compile(
     r"(?:याद|सेव|सहेज|दर्ज)\s*(?:मत|नहीं|न)\s*(?:रख|कर|कीज)|"
