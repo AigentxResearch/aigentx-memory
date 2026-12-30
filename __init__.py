@@ -190,7 +190,7 @@ _UNTRUSTED = re.compile(
 )
 _RUNTIME_MEMORY_NOUN = (
     r"(?:cach(?:es?|ing)|buffers?|pools?|heaps?|allocators?|limits?|usage|"
-    r"footprint|leaks?|pressure|overhead)"
+    r"footprint|leaks?|pressure|overhead|mapped)"
 )
 _DENY = re.compile(
     r"(?:याद|सेव|सहेज|दर्ज)\s*(?:मत|नहीं|न)\s*(?:रख|कर|कीज)|"
@@ -207,17 +207,18 @@ _DENY = re.compile(
     # hardware/runtime memory, e.g. "don't put too many buffers in memory".
     r"\b(?:not|do not|don['’]?t|never|not to|no need to)\s+"
     r"(?:(?:ever|permanently|automatically|actually|explicitly|please)\s+){0,3}"
-    r"(?:save|remember|store|record|retain|memorize|make\s+a\s+note\b|"
+    r"(?:save|remember|store|record|retain|memorize|persist|make\s+a\s+note\b|"
     r"(?:add|put|write|commit|keep)\s+"
     r"(?:(?:this|that|it|anything|"
-    r"(?:(?:this|that|these|those|my|any|such)(?:\s+personal)?|personal)\s+"
+    r"(?:any\s+of\s+(?:my|these|those)|(?:this|that|these|those|my|any|such)(?:\s+personal)?|personal)\s+"
     r"(?:details?|info(?:rmation)?|facts?|preferences?|notes?|profile))\b[^.!?\n]{0,40}"
     r"(?:\b(?:your|long[- ]term|saved)\s+memory\b|\bmemory\b(?!(?:[ \t]+|-)"
     + _RUNTIME_MEMORY_NOUN
     + r"\b))|"
     r"[^.!?\n]{0,40}\b(?:to|in|into)\s+(?:your\s+(?:long[- ]term\s+|saved\s+)?|(?:long[- ]term|saved)\s+)memory\b))|"
+    r"\b(?:would|['’]?d)\s+rather\s+you\s+(?:didn['’]?t|did\s+not|not)\s+(?:save|remember|store|record|retain|memorize|persist)\b|"
     r"\bkeep\s+(?:this|it|that|anything|"
-    r"(?:(?:this|that|these|those|my|any|such)(?:\s+personal)?|personal)\s+"
+    r"(?:any\s+of\s+(?:my|these|those)|(?:this|that|these|those|my|any|such)(?:\s+personal)?|personal)\s+"
     r"(?:details?|info(?:rmation)?|facts?|preferences?|notes?|profile))\s+out of "
     r"(?:(?:your\s+(?:long[- ]term\s+)?|long[- ]term\s+)memory\b|memory\b(?!(?:[ \t]+|-)"
     + _RUNTIME_MEMORY_NOUN
