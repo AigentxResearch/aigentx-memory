@@ -2059,8 +2059,22 @@ class AigentxMemoryProvider(MemoryProvider):
         self._surface(used)
         return (block if used else ""), len(used)
 
+    def _stale_request(self, session_id):
+        # Called under _lock. RPC workers may have no copied turn, while
+        # in-process callers can retain one across a profile or scope switch.
+        turn = self._turn_context.get()
+        return bool(session_id and session_id != self._session_id) or (
+            turn is not None and (
+                turn.binding is not self._binding
+                or turn.session != self._session_id
+                or turn.scope != self.scope
+            )
+        )
+
     def prefetch(self, query, *, session_id=""):
         with self._lock:
+            if self._stale_request(session_id):
+                return ""
             self._last_prefetch_count = 0
             if self._conn is None or not self.auto_recall or is_trivial_prompt(query):
                 return ""
@@ -2123,6 +2137,7 @@ class AigentxMemoryProvider(MemoryProvider):
                 turn is None
                 or turn.binding is not self._binding
                 or (session_id and session_id != turn.session)
+                or (turn.message_key and _exact_turn_key(text) != turn.message_key)
                 or (turn.blocked and not turn.statement)
                 or turn.saved.is_set()
                 or self.mode != "smart"
@@ -2133,8 +2148,7 @@ class AigentxMemoryProvider(MemoryProvider):
             ):
                 return
             if turn.statement:
-                if _exact_turn_key(text) == turn.message_key:
-                    self._save_statement(turn)
+                self._save_statement(turn)
                 return
             # Compare the original turn key before folding line endings.
             text = text.replace("\r\n", "\n").replace("\r", "\n")
@@ -2334,7 +2348,11 @@ class AigentxMemoryProvider(MemoryProvider):
                     self._deactivate_by_text(str(gone), target, versioned=versioned)
             # Manual mode still retires prior mirrors, but never captures
             # native writes, even on a turn authorizing an explicit save.
-            if self.mode != "smart":
+            # Removals above apply profile-wide. A new mirror, however,
+            # requires the originating session's scope and capture policy.
+            if self.mode != "smart" or (
+                meta.get("session_id") and meta["session_id"] != turn.session
+            ):
                 return
             if action in ("add", "replace") and content and not turn.blocked:
                 kind = "user_profile" if target == "user" else "memory_note"
@@ -2531,6 +2549,13 @@ class AigentxMemoryProvider(MemoryProvider):
             return {"purged": len(ids)}
 
     def handle_tool_call(self, tool_name: str, args: dict[str, Any], **kwargs) -> str:
+        # Keep dispatch and the session check atomic with on_session_switch.
+        with self._lock:
+            if self._conn is not None and self._stale_request(kwargs.get("session_id")):
+                return json.dumps({"error": "stale_turn"})
+            return self._dispatch_tool(tool_name, args)
+
+    def _dispatch_tool(self, tool_name, args):
         if not isinstance(args, dict):
             return json.dumps({"error": "invalid_input"})
         # Strict clients send null for unused options. Required fields still

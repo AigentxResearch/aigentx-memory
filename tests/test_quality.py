@@ -158,6 +158,7 @@ class Quality(ProviderCase):
             self.p.on_turn_start(1, q)
             self.p.sync_turn(q, "")
         self.assertFalse(self.items())
+        self.p.on_turn_start(2, "I prefer Vim")
         self.p.sync_turn("I prefer Vim", "")
         self.assertEqual(len(self.items()), 1)
 
