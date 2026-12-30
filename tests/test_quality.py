@@ -72,6 +72,7 @@ class Quality(ProviderCase):
         for name, text, query in (
             ("Atlas", "Atlas shutdown is manual", "What is Atlas schedule?"),
             ("Beacon", "Beacon is band hai on weekends", "Beacon kab band hai?"),
+            ("Beacon", "Beacon band hoga 10 baje", "Beacon band hoga kab?"),
         ):
             with self.subTest(name=name):
                 self.save(text, entities=[name])

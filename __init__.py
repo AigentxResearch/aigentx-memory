@@ -1971,7 +1971,7 @@ class AigentxMemoryProvider(MemoryProvider):
                     automatic
                     and "schedule" in gate_topics
                     and not re.search(
-                        r"\b(?:schedule|scheduler|timings?|timer|stop|shutdown|weekdays|hours|noon|midnight|rollover|mon|fri|daily|scheduling|weekly|chalu|chalta|baje|cron|monday|friday|band (?:hota|hai|kab))\b|\d{1,2}:\d{2}\b",
+                        r"\b(?:schedule|scheduler|timings?|timer|stop|shutdown|weekdays|hours|noon|midnight|rollover|mon|fri|daily|scheduling|weekly|chalu|chalta|baje|cron|monday|friday|band (?:hota|hoga|hai|kab))\b|\d{1,2}:\d{2}\b",
                         body,
                         re.I,
                     )
