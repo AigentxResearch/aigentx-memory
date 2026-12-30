@@ -198,7 +198,23 @@ _DENY = re.compile(
     r"\b(?:speicher(?:e|n)?|merk(?:e|en)?|behalte)\b[^.!?\n]{0,40}\bnicht\b|"
     r"لا\s+(?:تحفظ|تسجل|تتذكر|تخزن)|(?:不要|别|請勿|请勿|不许)(?:记住|保存|记录|记下|储存)|"
     r"(?:覚え|記憶し|保存し|記録し|残さ)ないで|"
-    r"\b(?:not|do not|don['’]?t|never|not to|no need to)\s+(?:save|remember|store|record|retain|memorize)|"
+    # Scope the negation to memory actions. A durable preference can itself
+    # contain a prohibition, e.g. "don't ever send me reminders", or refer to
+    # hardware/runtime memory, e.g. "don't put too many buffers in memory".
+    r"\b(?:not|do not|don['’]?t|never|not to|no need to)\s+"
+    r"(?:(?:ever|permanently|automatically|actually|explicitly|please)\s+){0,3}"
+    r"(?:save|remember|store|record|retain|memorize|make\s+a\s+note\b|"
+    r"(?:add|put|write|commit|keep)\s+"
+    r"(?:(?:this|that|it|these\s+details|those\s+details|this\s+info|anything)\b[^.!?\n]{0,40}\bmemory\b|"
+    r"[^.!?\n]{0,40}\b(?:to|in|into)\s+(?:your\s+(?:long[- ]term\s+|saved\s+)?|(?:long[- ]term|saved)\s+)memory\b))|"
+    r"\bkeep\s+(?:this|it|that|these details)\s+out of (?:your )?(?:long[- ]term )?memory\b|"
+    r"\bmemory\s+(?:mein|me|mai|main)\s+(?:(?:add|daal\w*|dal\w*|save|store|rakh\w*|likh\w*)\s+"
+    r"(?:mat|mt|na(?:\s+karo|\s+karna|\s+karein)?|nahi|nhi)|"
+    r"(?:mat|mt|na|nahi|nhi)\s+(?:add|daal\w*|dal\w*|save|store|rakh\w*|likh\w*))\b|"
+    # A chat-local instruction must never become a durable profile fact.
+    r"\b(?:for\s+this\s+(?:chat|session|conversation)\b(?!\s+(?:app|application|bot|client|cookie|interface|manager|plugin|store|tool|ui|view|widget|window)\b)|"
+    r"(?:this\s+)?(?:chat|session|conversation)[ -]only\b|"
+    r"(?:sirf|bas)\s+iss?\s+(?:chat|session|conversation)\s+ke\s+liye\b)|"
     r"\b(?:yaad(?!\s+(?:rakhna|rakho|rakh lo|karo|kar lo)\s+ki\b|"
     r"[ \t]+(?:rakhna|rakho|rakh lo)[ \t]+"
     r"(?:(?!(?:yaad|save|store|remember|record|note|retain|memorize|preserve|capture|write|log|keep|likh\w*|dhyan|"

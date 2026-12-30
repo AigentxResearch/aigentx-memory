@@ -1,0 +1,65 @@
+from test_regressions import ProviderCase
+
+
+class CaptureBoundaries(ProviderCase):
+    def assert_no_capture(self, suffixes):
+        for i, suffix in enumerate(suffixes):
+            with self.subTest(suffix=suffix):
+                self.open(agent_workspace=f"case-{i}")
+                message = f"I prefer lilac pens, {suffix}"
+                self.p.on_turn_start(i, message)
+                self.p.sync_turn(message, "", session_id="one")
+                self.assertFalse(self.items())
+                self.assertEqual(
+                    self.call("remember", text="Lilac pens")["error"],
+                    "capture_blocked",
+                )
+                self.p.on_memory_write("add", "user", "Lilac pens")
+                self.assertFalse(self.items())
+
+    def test_negative_memory_instructions(self):
+        self.assert_no_capture((
+            "please don't ever save this",
+            "do not permanently store this",
+            "do not add this to your memory",
+            "don’t put this in long-term memory",
+            "don't write this to your memory",
+            "keep this out of memory",
+            "please don't make a note of this",
+            "memory mein add mat karna",
+            "memory me mat daalna",
+            "isko memory mein na daalo",
+            "memory mein save na karo",
+            "memory mein store na karna",
+        ))
+
+    def test_session_limited_preference(self):
+        self.assert_no_capture((
+            "save this only for this chat",
+            "for this session only",
+            "just for this conversation",
+            "sirf is chat ke liye",
+            "bas iss session ke liye",
+        ))
+
+    def test_durable_non_memory_negatives_and_ui_nouns(self):
+        for i, text in enumerate((
+            "I prefer lilac pens, don't ever send me pencils",
+            "Remember my laptop has 16 GB of memory",
+            "Remember don't put too many buffers in memory",
+            "I prefer laptops that don't add much memory",
+            "I prefer dark mode for this chat app",
+            "I prefer dark mode for this chat interface",
+            "I prefer dark mode for this chat window",
+            "I prefer concise replies for this chat widget",
+            "I prefer dark mode for this chat plugin",
+            "I prefer a 30m timeout for this session cookie",
+            "I prefer higher limits for this session store",
+            "I prefer short answers for this conversation view",
+            "Remember to keep the cat out of the office",
+            "Yaad rakhna ki mujhe notification mat bhejna",
+        )):
+            with self.subTest(text=text):
+                self.open(agent_workspace=f"allow-{i}")
+                self.p.on_turn_start(i, text)
+                self.assertIn("id", self.call("remember", text=text))
