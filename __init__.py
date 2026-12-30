@@ -745,7 +745,19 @@ def _as_json_list(raw: Any) -> List[str]:
     return [str(x) for x in val] if isinstance(val, list) else []
 
 
+_PASS_STATUS_VALUE_RE = re.compile(
+    r"""(?i)(?:"(?:true|false|yes|no|ok|passed|failed)"|'(?:true|false|yes|no|ok|passed|failed)'|(?:true|false|yes|no|ok|passed|failed))(?:[.,;!?)\]}](?=\s|$)|\s|$)"""
+)
 _PASS_STATUS_EXEMPT = r"""(?!(?:"(?:true|false|yes|no|ok|passed|failed)"|'(?:true|false|yes|no|ok|passed|failed)'|(?:true|false|yes|no|ok|passed|failed))(?:[.,;!?)\]}](?=\s|$)|\s|$))"""
+_BENIGN_PASS_STATUS_PREFIXES = frozenset(
+    {
+        "ci", "test", "tests", "build", "lint", "check", "checks", "qa",
+        "e2e", "unit", "integration", "smoke", "sanity", "spec", "suite",
+        "stage", "step", "job", "gate", "verify", "validation", "health",
+        "audit", "scan", "bench", "benchmark", "perf", "coverage", "deploy",
+        "release", "pipeline", "workflow", "action", "pr",
+    }
+)
 _SENSITIVE_FIELD_ASSIGN = (
     r"""\b(?:api[_ -]?key|aws[_ -]?secret[_ -]?access[_ -]?key|signing[_ -]?key|password|passwd|pwd|db[_ -]?pass|secret|client[_ -]?secret|"""
     r"""(?:aws[_ -]?)?(?:secret[_ -]?key|access[_ -]?key[_ -]?id)|(?:master|encryption|ssh)[_ -]?key|"""
@@ -763,9 +775,8 @@ _SENSITIVE_FIELD_ASSIGN_LOWER = re.compile(_lower_regex_pattern(_SENSITIVE_FIELD
 _SENSITIVE_FIELD_PREFIX_LOWER = re.compile(_lower_regex_pattern(_SENSITIVE_FIELD_PREFIX_CI))
 _SENSITIVE_FIELD_PREFIX_CASE_RE = re.compile(_SENSITIVE_FIELD_PREFIX_CASE)
 _TOKEN_FIELD_SUFFIX = re.compile(
-    r"""(?i)(?:(?:token|pwd|auth[_ -]?key|secret[_ -]?key|private[_ -]?key|signing[_ -]?key|"""
-    r"""master[_ -]?key|encryption[_ -]?key|ssh[_ -]?key|access[_ -]?key[_ -]?id|pin|otp)\b["']?\s*[:=]\s*\S|"""
-    r"""pass\b["']?\s*[:=]\s*""" + _PASS_STATUS_EXEMPT + r"""\S)"""
+    r"""(?i)(?:token|pass|pwd|auth[_ -]?key|secret[_ -]?key|private[_ -]?key|signing[_ -]?key|"""
+    r"""master[_ -]?key|encryption[_ -]?key|ssh[_ -]?key|access[_ -]?key[_ -]?id|pin|otp)\b["']?\s*[:=]\s*\S"""
 )
 _INVISIBLE_FORMAT_RE = re.compile(r"[\u00ad\u034f\u180e\u200b-\u200f\u2060-\u2064\ufeff]")
 
@@ -777,6 +788,7 @@ def _has_prefixed_token_field(text: str) -> bool:
         if pos < 2 or text[pos - 1] not in "_-.":
             continue
         i = pos - 1
+        valid_prefix = False
         while i >= 0 and text[i] in "_-.":
             sep_pos = i
             j = sep_pos - 1
@@ -785,8 +797,31 @@ def _has_prefixed_token_field(text: str) -> bool:
             if j == sep_pos - 1:
                 break
             if j < 0 or not (text[j].isalnum() or text[j] == "_"):
-                return True
+                valid_prefix = True
+                break
             i = j
+        if not valid_prefix:
+            continue
+        if (
+            text[pos : pos + 4].lower() == "pass"
+            and _PASS_STATUS_VALUE_RE.match(text, match.end() - 1)
+        ):
+            # Collect all contiguous prefix segments across _, -, . so
+            # credential compounds like db-ci_pass=true remain fail-closed.
+            segments = []
+            k = pos - 1
+            while k >= 0 and text[k] in "_-.":
+                sep_pos = k
+                m = sep_pos - 1
+                while m >= 0 and text[m].isalnum() and text[m].isascii():
+                    m -= 1
+                if m == sep_pos - 1:
+                    break
+                segments.append(text[m + 1 : sep_pos].lower())
+                k = m
+            if segments and all(seg in _BENIGN_PASS_STATUS_PREFIXES for seg in segments):
+                continue
+        return True
     return False
 
 
