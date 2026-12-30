@@ -3,6 +3,23 @@
 All notable changes to Aigentx Memory are documented here.
 Version numbers follow the plugin version in `plugin.yaml`.
 
+## [0.2.7] - 2026-12-30
+
+### Fixed
+
+- Keep clear Smart statements before separate advice questions. Handle polite save requests, URL queries, line endings and abbreviations without treating a second sentence as part of the fact (#69, #71, #75).
+- Improve multilingual recall and apply consistent word boundaries to single and combined Han queries (#68, #74).
+- Honor explicit revisions when the plugin host omits turn context, and retain turn state during compression (#57, #66).
+- Read UTF-8 console edits reliably, report scope mistakes more clearly and handle settings with a byte-order mark or a null project (#70, #73).
+- Reconcile built-in memory sources on reopen, preserve equivalent Unicode spellings and reset stale profile settings (#69, #76).
+
+### Security hardening
+
+- Avoid repeated scanning of long email-like strings and private-key headers. Recognize more sensitive values and redacted masks while reducing false alarms in technical prose (#66, #67, #72).
+- Reject NUL input, prevent restoring secret-shaped values and reject linked console settings (#70, #73).
+
+No schema version change. Back up your memory database before upgrading.
+
 ## [0.2.6] - 2026-12-29
 
 ### Fixed
