@@ -73,6 +73,8 @@ class Quality(ProviderCase):
             ("Atlas", "Atlas shutdown is manual", "What is Atlas schedule?"),
             ("Beacon", "Beacon is band hai on weekends", "Beacon kab band hai?"),
             ("Beacon", "Beacon band hoga 10 baje", "Beacon band hoga kab?"),
+            ("Beacon", "Beacon Sunday band hoga", "Beacon kab band hoga?"),
+            ("Cedar", "Cedar deployment ke baad band hoga", "What is Cedar schedule?"),
         ):
             with self.subTest(name=name):
                 self.save(text, entities=[name])

@@ -626,7 +626,7 @@ def _topics(text, *, strong_only=False):
     if re.search(r"\b(?:dark|light) mode\b", text, re.I):
         out.add("theme")
     if re.search(
-        r"\b(?:kab band|band kab|band hota|band hai|\d{1,2}:\d{2})\b", text, re.I
+        r"\b(?:kab band|band kab|band hota|band hoga|band hai|\d{1,2}:\d{2})\b", text, re.I
     ):
         out.add("schedule")
     return out
