@@ -626,7 +626,7 @@ def _topics(text, *, strong_only=False):
     if re.search(r"\b(?:dark|light) mode\b", text, re.I):
         out.add("theme")
     if re.search(
-        r"\b(?:kab band|band kab|band hota|band hai|\d{1,2}:\d{2})\b", text, re.I
+        r"\b(?:kab band|band kab|band hota|band hoga|band hai|\d{1,2}:\d{2})\b", text, re.I
     ):
         out.add("schedule")
     return out
@@ -1971,7 +1971,7 @@ class AigentxMemoryProvider(MemoryProvider):
                     automatic
                     and "schedule" in gate_topics
                     and not re.search(
-                        r"\b(?:schedule|scheduler|timings?|timer|stop|weekdays|hours|noon|midnight|rollover|mon|fri|daily|scheduling|weekly|chalu|chalta|baje|cron|monday|friday|band hota)\b|\d{1,2}:\d{2}\b",
+                        r"\b(?:schedule|scheduler|timings?|timer|stop|shutdown|weekdays|hours|noon|midnight|rollover|mon|fri|daily|scheduling|weekly|chalu|chalta|baje|cron|monday|friday|band (?:hota|hoga|hai|kab))\b|\d{1,2}:\d{2}\b",
                         body,
                         re.I,
                     )
