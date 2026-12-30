@@ -56,6 +56,8 @@ def main():
     )
     parser.add_argument("id", type=int, nargs="?")
     a = parser.parse_args()
+    if a.action == "scopes" and (a.global_only or a.workspace is not None):
+        parser.error("This action lists all scopes; omit --global and --workspace")
     if a.action in ("health", "scopes") and a.id is not None:
         parser.error("This action takes no ID")
     if a.action == "list" and a.id is not None and not 1 <= a.id <= 50:
@@ -83,9 +85,12 @@ def main():
         workspace = a.workspace
         if workspace and (Path(workspace).is_absolute() or workspace.startswith(".")):
             workspace = os.path.normcase(str(Path(workspace).resolve()))
-        p.initialize("operator", hermes_home=str(a.home), agent_workspace=workspace)
+        p.initialize(
+            "operator", hermes_home=str(a.home), agent_workspace=workspace,
+            reject_linked_settings=True,
+        )
         if p.settings_error:
-            parser.error("Check aigentx-settings.json")
+            parser.error("Check aigentx-settings.json; linked settings are not supported")
         if p.mode == "private":
             parser.error("Private mode enabled")
         if a.global_only:
@@ -129,7 +134,15 @@ def main():
                 file=sys.stderr,
                 flush=True,
             )
-            text = input()
+            # Windows pipes may inherit a legacy code page. Keep the native
+            # console decoder for interactive input, but make pipes portable.
+            if not sys.stdin.isatty():
+                sys.stdin.reconfigure(encoding="utf-8-sig", errors="strict")
+            try:
+                text = input()
+                text.encode("utf-8")  # Reject surrogate escapes before storage.
+            except UnicodeError:
+                parser.error("Cannot read edit text. Use valid UTF-8 input.")
             p.on_turn_start(1, "Remember this updated setting")
             result = p._add_fact(
                 text,
@@ -157,7 +170,7 @@ def main():
                     "Use scopes to inspect counts, --workspace /project/path for project facts or --global for global facts. "
                     "For CLI sessions that supplied only the generic workspace, try --workspace hermes."
                 )
-        if result.get("error") == "not_found":
+        if result.get("error") == "not_found" and "hint" not in result:
             result["hint"] = _not_found_hint(p, a.id)
         print(json.dumps(result, indent=2, ensure_ascii=True))
         if "error" in result:

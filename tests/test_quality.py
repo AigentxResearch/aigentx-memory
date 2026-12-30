@@ -3,6 +3,64 @@ from test_memory import ax
 
 
 class Quality(ProviderCase):
+    def test_sensitive_formats(self):
+        samples = (
+            "My phone is (202) 555-0100",
+            "My phone number is 2025-01-01 +1 555 123 4567",
+            "Mobile: 2025-01-01 (202) 555-0100",
+            "Authorization: " + "Token " + "SyntheticValue1234",
+            "my key is sk-1234567...abcd",
+            *("AKIA" + "1" * n + "...XY" for n in (11, 15)),
+            *(prefix + "x" * 19 + "...XY" for prefix in ("ghp_", "github_pat_")),
+            *(f'"{field}": "Synthetic1234"' for field in (
+                "secret_key", "aws_secret_key", "access_key_id", "postgres_pass",
+                "master_key", "encryption_key", "ssh_key", "service-db-pass", "secretKey",
+            )),
+        )
+        for i, sample in enumerate(samples):
+            with self.subTest(case=i):
+                self.p.on_turn_start(i, "Remember my note")
+                self.assertEqual(self.call("remember", text=sample).get("error"), "secret_refused")
+                self.p.on_turn_start(i, sample)
+                self.assertEqual(self.call("remember", text="Summary").get("error"), "secret_refused")
+        self.assertFalse(self.items())
+        for text in ("Last contact 2025-01-01", "Contact: 2025-01-01 at noon",
+                     "SSH key rotation", "The master key is kept offline", "build_passes=3"):
+            self.assertFalse(ax._contains_secret(text), text)
+
+    def test_key_prefix_inside_technical_words(self):
+        for term in ("flask-sqlalchemy", "risk-management", "task-oriented", "task-scheduler",
+                     "disk-buffered", "mask-sensitive", "desk-arrangement", "ask-questions-first",
+                     "foo-aiza1234567890"):
+            with self.subTest(term=term):
+                self.p.on_turn_start(1, f"I use {term} for work")
+                self.assertIn("id", self.call("remember", text=f"User uses {term} for work"))
+        for token in ("sk-" + "x" * 8, "sk-proj-" + "x" * 24, "AIza" + "x" * 10,
+                      "aiza" + "1" * 10, "foo-AIza" + "x" * 35, "密钥sk-" + "1" * 12):
+            with self.subTest(prefix=token[:4]):
+                self.assertTrue(ax._contains_secret("value=" + token))
+
+    def test_key_prefix_short_hsk_and_masks(self):
+        for size in (2, 7, 8, 19):
+            prefix = "hsk-" + ("12345678" if size == 8 else "x" * size)
+            with self.subTest(size=size, masked=True):
+                self.assertTrue(ax._contains_secret(prefix + "...abcd"))
+            if size >= 8:
+                with self.subTest(size=size, masked=False):
+                    self.assertTrue(ax._contains_secret(prefix))
+
+    def test_private_key_header_scan(self):
+        import time
+
+        for kind in ("", "RSA ", "encrypted ", "OPENSSH ", "LONG " * 30):
+            self.assertTrue(ax._contains_secret(f"-----BEGIN {kind}PRIVATE KEY-----"))
+        self.assertTrue(ax._contains_secret("BEGIN OTHER\nBEGIN EC PRIVATE KEY"))
+        for suffix in ("x", "1 private key"):
+            sample = "begin " * 5000 + suffix
+            start = time.process_time()
+            self.assertFalse(ax._contains_secret(sample))
+            self.assertLess(time.process_time() - start, 0.5)
+
     def test_stop_schedule(self):
         text = "Orbital stop after deploy"
         self.save(text, entities=["Orbital"])
