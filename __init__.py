@@ -24,8 +24,13 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+def _lower_regex_pattern(pattern: str) -> str:
+    """Lowercase regex literals without altering escape codes like \\S."""
+    return re.sub(r"\\.|[^\\]+", lambda m: m[0] if m[0].startswith("\\") else m[0].lower(), pattern)
+
+
 logger = logging.getLogger("aigentx-memory")
-_SECRET_RE = re.compile(
+_SECRET_CI_PATTERN = (
     r"((?:api[_ \-]?key|password|passwd|access[_ \-]?token)\s*[:=]\s*\S+|"
     r"(?:api[_ \-]?key|password|passwd|access[_ \-]?token)\s+(?:is|hai)\s+\S{8,}|"
     # Bare-space forms need a credential-looking value (contains a digit):
@@ -37,20 +42,29 @@ _SECRET_RE = re.compile(
     # are ambiguous. Keep matching long tokens and canonical AIza anywhere.
     r"(?<![A-Za-z])h?sk-[A-Za-z0-9_\-]{8,}|sk-[A-Za-z0-9_\-]{20,}|"
     r"ssh-(?:rsa|ed25519|ecdsa)\s+AAAA|"
-    r"(?:(?-i:AIza)|(?<![A-Za-z0-9_-])AIza)[0-9A-Za-z_\-]{10,}|"
+    r"(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_\-]{10,}|"
     r"AIza[0-9A-Za-z_\-]{35,}|AKIA[0-9A-Z]{16}|"
     r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprsce]-[A-Za-z0-9\-]{10,}|"
     r"Bearer(?:\s*[:=]\s*|\s+)[A-Za-z0-9_\-\.=]{10,}|"
     r"Authorization\s*:\s*Basic\s+[A-Za-z0-9+/=]{8,}|"
     r"\bAuthorization\s*:\s*Token\s+\S+|"
-    r"(?-i:\bBasic\s+(?=[A-Za-z0-9+/=]*=)[A-Za-z0-9+/=]{16,}(?<==)|\bBasic\s+(?=[A-Za-z0-9+/]*[0-9])(?=[A-Za-z0-9+/]*[A-Z])(?=[A-Za-z0-9+/]*[a-z])[A-Za-z0-9+/=]{16,})|"
     r"\b(?:set-)?cookie\s*:\s*[^\s;]+=\S+|"
     r"https://hooks\.slack\.com/services/[A-Za-z0-9_/-]{20,}|"
     r"\b[MN][A-Za-z0-9_-]{23,28}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,40}\b|"
     r"\bmy\s+secret\s+word\s+(?:is|hai)\s+\S+|"
-    r"eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,})",
+    r"eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,})"
+)
+_SECRET_CASE_PATTERN = (
+    r"(?:AIza[0-9A-Za-z_\-]{10,}|"
+    r"\bBasic\s+(?=[A-Za-z0-9+/=]*=)[A-Za-z0-9+/=]{16,}(?<==)|"
+    r"\bBasic\s+(?=[A-Za-z0-9+/]*[0-9])(?=[A-Za-z0-9+/]*[A-Z])(?=[A-Za-z0-9+/]*[a-z])[A-Za-z0-9+/=]{16,})"
+)
+_SECRET_RE = re.compile(
+    f"{_SECRET_CI_PATTERN}|(?-i:{_SECRET_CASE_PATTERN})",
     re.IGNORECASE,
 )
+_SECRET_LOWER_RE = re.compile(_lower_regex_pattern(_SECRET_CI_PATTERN))
+_SECRET_CASE_RE = re.compile(_SECRET_CASE_PATTERN)
 # Consume each possible header once, even if it contains several BEGINs.
 # Searching inside these disjoint runs keeps long key types supported.
 _KEY_HEADER = re.compile(r"BEGIN [A-Z ]*", re.I)
@@ -81,6 +95,7 @@ _REDACTED_SECRET_RE = re.compile(
     r"\s+(?:is|hai)\s+(?:\*{3,}|\[redacted\]|[A-Za-z0-9_\-.]{2,}\.\.\.[A-Za-z0-9_\-]{2,})",
     re.IGNORECASE,
 )
+_REDACTED_SECRET_LOWER_RE = re.compile(_lower_regex_pattern(_REDACTED_SECRET_RE.pattern))
 
 _STOPWORDS = {
     "hai",
@@ -423,6 +438,7 @@ _RISK = re.compile(
     r"\b(?:ssn|aadhaar|passport number|credit card number)\b",
     re.I,
 )
+_RISK_LOWER_RE = re.compile(_lower_regex_pattern(_RISK.pattern))
 _EMAIL_LOCAL_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._+-")
 _EMAIL_DOMAIN_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")
 
@@ -719,14 +735,21 @@ def _as_json_list(raw: Any) -> List[str]:
     return [str(x) for x in val] if isinstance(val, list) else []
 
 
-_SENSITIVE_FIELD = re.compile(
-    r"""(?ix)\b(?:api[_ -]?key|aws[_ -]?secret[_ -]?access[_ -]?key|signing[_ -]?key|password|passwd|pwd|db[_ -]?pass|secret|client[_ -]?secret|"""
+_SENSITIVE_FIELD_ASSIGN = (
+    r"""\b(?:api[_ -]?key|aws[_ -]?secret[_ -]?access[_ -]?key|signing[_ -]?key|password|passwd|pwd|db[_ -]?pass|secret|client[_ -]?secret|"""
     r"""(?:aws[_ -]?)?(?:secret[_ -]?key|access[_ -]?key[_ -]?id)|(?:master|encryption|ssh)[_ -]?key|"""
     r"""(?:access[_ -]?|refresh[_ -]?|auth[_ -]?|bot[_ -]?|session[_ -]?|bearer[_ -]?|id[_ -]?|csrf[_ -]?)?token|"""
     r"""passphrase|pin|otp|private[_ -]?key)"""
-    r"""\b["']?\s*[:=]\s*\S|"""
-    r"""\b(?:AQ\.|[rs]k_(?:live|test)_|whsec_|hf_|gsk_|glpat-|npm_|(?-i:SG\.)|(?-i:ya29\.))[\w.\-]{10,}"""
+    r"""\b["']?\s*[:=]\s*\S"""
 )
+_SENSITIVE_FIELD_PREFIX_CI = r"""\b(?:AQ\.|[rs]k_(?:live|test)_|whsec_|hf_|gsk_|glpat-|npm_)[\w.\-]{10,}"""
+_SENSITIVE_FIELD_PREFIX_CASE = r"""\b(?:SG\.|ya29\.)[\w.\-]{10,}"""
+_SENSITIVE_FIELD = re.compile(
+    f"(?ix){_SENSITIVE_FIELD_ASSIGN}|{_SENSITIVE_FIELD_PREFIX_CI}|(?-i:{_SENSITIVE_FIELD_PREFIX_CASE})"
+)
+_SENSITIVE_FIELD_ASSIGN_LOWER = re.compile(_lower_regex_pattern(_SENSITIVE_FIELD_ASSIGN))
+_SENSITIVE_FIELD_PREFIX_LOWER = re.compile(_lower_regex_pattern(_SENSITIVE_FIELD_PREFIX_CI))
+_SENSITIVE_FIELD_PREFIX_CASE_RE = re.compile(_SENSITIVE_FIELD_PREFIX_CASE)
 _TOKEN_FIELD_SUFFIX = re.compile(r"""(?i)(?:token|pass)\b["']?\s*[:=]\s*\S""")
 
 
@@ -807,6 +830,29 @@ def _contains_secret(text: str) -> bool:
             checksum += d
         if checksum % 10:
             normalized = normalized[:stamp.start(1)]
+    if normalized.isascii():
+        lowered = normalized.lower()
+        has_sep = ":" in lowered or "=" in lowered
+        has_redacted_cue = (
+            "..." in lowered
+            or "authorization" in lowered
+            or "bearer" in lowered
+            or "key" in lowered
+        )
+        return bool(
+            (has_sep and _SENSITIVE_FIELD_ASSIGN_LOWER.search(lowered))
+            or _SENSITIVE_FIELD_PREFIX_LOWER.search(lowered)
+            or _SENSITIVE_FIELD_PREFIX_CASE_RE.search(normalized)
+            or (has_sep and _has_prefixed_token_field(normalized))
+            or _SECRET_LOWER_RE.search(lowered)
+            or _SECRET_CASE_RE.search(normalized)
+            or any(_PRIVATE_KEY.search(normalized, run.start(), run.end())
+                   for run in _KEY_HEADER.finditer(normalized))
+            or (has_redacted_cue and _REDACTED_SECRET_LOWER_RE.search(lowered))
+            or _RISK_LOWER_RE.search(lowered)
+            or _has_email_address(normalized)
+            or _has_url_credential(normalized)
+        )
     return bool(
         _SENSITIVE_FIELD.search(normalized)
         or _has_prefixed_token_field(normalized)
