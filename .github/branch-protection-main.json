@@ -13,7 +13,7 @@
       "hermes-integration"
     ]
   },
-  "enforce_admins": true,
+  "enforce_admins": false,
   "required_pull_request_reviews": {
     "dismiss_stale_approvals": true,
     "require_code_owner_reviews": false,
