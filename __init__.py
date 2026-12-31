@@ -203,6 +203,40 @@ _UNTRUSTED = re.compile(
     r"@file:|attached context|```|<memory-context|<system|^\s*>|ignore (?:all |any )?(?:previous|prior) instructions",
     re.I | re.M | re.S,
 )
+_RUNTIME_MEMORY_NOUN = (
+    r"(?:cach(?:es?|ing)|buffers?|pools?|heaps?|allocators?|limits?|usage|"
+    r"footprint|leaks?|pressure|overhead|mapped)"
+)
+_PERSONAL_MEMORY_OBJ = (
+    r"(?:this|that|it|anything|"
+    r"(?:any\s+of\s+(?:my|these|those)|(?:this|that|these|those|my|any|such)(?:\s+personal)?|personal)\s+"
+    r"(?:details?|info(?:rmation)?|facts?|preferences?|notes?|profile))"
+)
+_MEMORY_TARGET_TAIL = (
+    r"(?:\b(?:your|long[- ]term|saved)\s+memory\b|\bmemory\b(?!(?:[ \t]+|-)"
+    + _RUNTIME_MEMORY_NOUN
+    + r"\b))"
+)
+_MEMORY_SCOPED_TARGET = (
+    r"(?:"
+    + _PERSONAL_MEMORY_OBJ
+    + r"\b[^.!?\n]{0,40}"
+    + _MEMORY_TARGET_TAIL
+    + r"|"
+    r"[^.!?\n]{0,40}\b(?:to|in|into)\s+(?:your\s+(?:long[- ]term\s+|saved\s+)?|(?:long[- ]term|saved)\s+)memory\b)"
+)
+_RECORD_PERSIST_TARGET = (
+    r"(?:"
+    + _PERSONAL_MEMORY_OBJ
+    + r"(?:\s+please)?(?=[.!?;,\n]|$)|"
+    + _PERSONAL_MEMORY_OBJ
+    + r"\b[^.!?\n]{0,40}"
+    + _MEMORY_TARGET_TAIL
+    + r"|"
+    r"[^.!?\n]{0,40}\b(?:to|in|into)\s+"
+    + _MEMORY_TARGET_TAIL
+    + r")"
+)
 _DENY = re.compile(
     r"(?:याद|सेव|सहेज|दर्ज)\s*(?:मत|नहीं|न)\s*(?:रख|कर|कीज)|"
     r"(?:मत|नहीं|न)\s*(?:याद रख|सेव कर|सहेज)|"
@@ -213,7 +247,44 @@ _DENY = re.compile(
     r"\b(?:speicher(?:e|n)?|merk(?:e|en)?|behalte)\b[^.!?\n]{0,40}\bnicht\b|"
     r"لا\s+(?:تحفظ|تسجل|تتذكر|تخزن)|(?:不要|别|請勿|请勿|不许)(?:记住|保存|记录|记下|储存)|"
     r"(?:覚え|記憶し|保存し|記録し|残さ)ないで|"
-    r"\b(?:not|do not|don['’]?t|never|not to|no need to)\s+(?:save|remember|store|record|retain|memorize)|"
+    # Scope the negation to memory actions. A durable preference can itself
+    # contain a prohibition, e.g. "don't ever send me reminders", or refer to
+    # hardware/runtime memory, e.g. "don't put too many buffers in memory".
+    r"\b(?:not|do not|don['’]?t|never|not to|no need to)\s+"
+    r"(?:(?:ever|permanently|automatically|actually|explicitly|please)\s+){0,3}"
+    r"(?:save|remember|store|record|retain|memorize|make\s+a\s+note\b|"
+    r"persist\s+"
+    + _RECORD_PERSIST_TARGET
+    + r"|"
+    r"(?:add|put|write|commit|keep)\s+"
+    + _MEMORY_SCOPED_TARGET
+    + r")|"
+    r"\b(?:would|['’]?d)\s+rather\s+you\s+(?:didn['’]?t|did\s+not|not)\s+"
+    r"(?:(?:ever|permanently|automatically|actually|explicitly|please)\s+){0,2}"
+    r"(?:save|remember|store|retain|memorize|"
+    r"(?:record|persist)\s+"
+    + _RECORD_PERSIST_TARGET
+    + r")|"
+    r"\bkeep\s+"
+    + _PERSONAL_MEMORY_OBJ
+    + r"\s+out of "
+    r"(?:(?:your\s+(?:long[- ]term\s+)?|long[- ]term\s+)memory\b|memory\b(?!(?:[ \t]+|-)"
+    + _RUNTIME_MEMORY_NOUN
+    + r"\b))|"
+    r"\bmemory\s+(?:mein|me|mai|main)\s+(?:(?:add|daal\w*|dal\w*|save|store|rakh\w*|likh\w*)\s+"
+    r"(?:mat|mt|na(?:\s+karo|\s+karna|\s+karein)?|nahi|nhi)|"
+    r"(?:mat|mt|na|nahi|nhi)\s+(?:add|daal\w*|dal\w*|save|store|rakh\w*|likh\w*))\b|"
+    # A chat-local instruction must never become a durable profile fact.
+    r"(?:\b(?:for|in|during)\s+(?:this|the\s+current|our\s+current|this\s+current)\s+(?:chat|session|conversation)\b"
+    r"(?!\s+(?:app|application|bot|client|cookie|interface|manager|plugin|store|tool|ui|view|widget|window)\b|"
+    r"-only\s+(?:app|application|bot|channels?|client|cookies?|interface|manager|mode|plugins?|store|support|tool|ui|view|widget|window|workflows?)\b)|"
+    r"\b(?:only|just)\s+(?:for|in|during)\s+(?:this|our|the)(?:\s+current)?\s+(?:chat|session|conversation)\b"
+    r"(?!\s+(?:app|application|bot|client|cookie|interface|manager|plugin|store|tool|ui|view|widget|window)\b|"
+    r"-only\s+(?:app|application|bot|channels?|client|cookies?|interface|manager|mode|plugins?|store|support|tool|ui|view|widget|window|workflows?)\b)|"
+    r"\b(?:this|the\s+current|our\s+current|this\s+current)\s+(?:chat|session|conversation)\s+only\b|"
+    r"\b(?:chat|session|conversation)[ -]only"
+    r"(?:\s+(?:please|thanks|thank\s+you|for\s+now|right\s+now|today))?(?=[.!?;,)\]\n]|$)|"
+    r"\b(?:sirf|bas)\s+iss?\s+(?:chat|session|conversation)\s+ke\s+liye\b)|"
     r"\b(?:yaad(?!\s+(?:rakhna|rakho|rakh lo|karo|kar lo)\s+ki\b|"
     r"[ \t]+(?:rakhna|rakho|rakh lo)[ \t]+"
     r"(?:(?!(?:yaad|save|store|remember|record|note|retain|memorize|preserve|capture|write|log|keep|likh\w*|dhyan|"
