@@ -445,11 +445,11 @@ def _has_explicit_denial(text: str) -> bool:
             and after.lstrip().startswith(_CLOSE_QUOTES)
         ):
             continue
-        words = match.group(0).split()
-        is_title_case = all(w[0].isupper() for w in words)
-        if _TITLE_INTRO.search(before) or _TITLE_COPULA_TAIL.match(after):
-            continue
-        if is_title_case and _MEDIA_TITLE_VERB.search(before):
+        if (
+            _TITLE_INTRO.search(before)
+            or _TITLE_COPULA_TAIL.match(after)
+            or _MEDIA_TITLE_VERB.search(before)
+        ):
             continue
         return True
     return False

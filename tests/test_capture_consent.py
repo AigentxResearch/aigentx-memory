@@ -336,6 +336,18 @@ class CaptureConsent(ProviderCase):
                 'Remember I listen to "This Stays Between Us" every morning.',
                 "User listens to This Stays Between Us every morning.",
             ),
+            (
+                "Remember I listen to “this stays between us” every morning.",
+                "User listens to this stays between us every morning.",
+            ),
+            (
+                "Remember I read 'Keep this between us' on weekends.",
+                "User reads Keep this between us on weekends.",
+            ),
+            (
+                "Remember I play keep this between us during runs.",
+                "User plays keep this between us during runs.",
+            ),
         )
         for route in ("smart_auto", "smart_tool", "smart_mirror", "manual_tool"):
             for i, (turn, payload) in enumerate(allowed_cases, 1):
