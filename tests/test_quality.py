@@ -68,6 +68,21 @@ class Quality(ProviderCase):
         self.assertTrue(self.call("recall", query=query)["results"])
         self.assertIn(text, self.p.prefetch(query))
 
+    def test_schedule_gate_includes_shutdown_and_band_phrases(self):
+        for name, text, query in (
+            ("Atlas", "Atlas shutdown is manual", "What is Atlas schedule?"),
+            ("Beacon", "Beacon is band hai on weekends", "Beacon kab band hai?"),
+            ("Beacon", "Beacon band hoga 10 baje", "Beacon band hoga kab?"),
+            ("Beacon", "Beacon Sunday band hoga", "Beacon kab band hoga?"),
+            ("Cedar", "Cedar deployment ke baad band hoga", "What is Cedar schedule?"),
+        ):
+            with self.subTest(name=name):
+                self.save(text, entities=[name])
+                self.assertTrue(self.call("recall", query=query)["results"])
+                self.assertIn(text, self.p.prefetch(query))
+        self.save("Delta uses blue icons", entities=["Delta"])
+        self.assertFalse(self.p.prefetch("What is Delta schedule?"))
+
     def test_irrelevant(self):
         self.save(
             "User prefers the Nimbus editor for Python projects and uses it as their default editor.",
