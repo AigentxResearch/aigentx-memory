@@ -2,6 +2,27 @@ from test_regressions import ProviderCase
 
 
 class SearchTerms(ProviderCase):
+    def test_spelling_variants_after_reopen(self):
+        for i, (saved, query) in enumerate((
+            ("favourite colour", "pasandida rang favorite color"),
+            ("favorite color", "favourite colour"),
+        )):
+            with self.subTest(saved=saved):
+                self.open(agent_workspace=str(i))
+                text = f"User's {saved} is purple (jamuni)."
+                fid = self.save(text, key="user.colour")
+                self.save("User's favourite breakfast is toast.")
+                self.p.shutdown()
+                self.open(agent_workspace=str(i))
+                hits = self.call("recall", query=query)["results"]
+                self.assertEqual([h["id"] for h in hits], [fid])
+                self.assertEqual((hits[0]["id"], hits[0]["text"]), (fid, text))
+                self.assertEqual(hits[0]["key"], "user.colour")
+                block = self.p.prefetch(query)
+                self.assertIn(text, block)
+                self.assertNotIn("toast", block)
+                self.assertNotIn("jamuni", self.p.prefetch("colorado hiking trails"))
+
     def test_han_whole_pairs_keep_lexical_particles(self):
         text = "网吧 酒吧"
         fid = self.save(text)
