@@ -393,13 +393,22 @@ _CONFIDENTIALITY_CLAUSE = re.compile(
     r"\b(?:(?:this|that|it)\s+stays?|keep\s+(?:this|that|it))\s+between\s+us\b",
     re.I,
 )
+_TITLE_NOUN = (
+    r"(?:song|track|album|book|movie|film|show|series|novel|poem|story|"
+    r"title|episode|chapter|podcast|game|play|slogan|motto)"
+)
 _TITLE_INTRO = re.compile(
-    r"\b(?:is|are|was|were|called|named|titled|entitled|labeled|labelled|"
-    r"reads|says|song|track|album|book|movie|film|show|novel|poem|story|title)"
-    r"\s*(?::|-|—)?\s*$",
+    r"(?:"
+    r"\b(?:called|named|titled|entitled|labeled|labelled)\s*(?::|-|—)?|"
+    r"\b" + _TITLE_NOUN + r"(?:\s+(?:is|was))?\s*(?::|-|—)?|"
+    r"\b" + _TITLE_NOUN + r"\s+title\s+(?:is|was)\s*(?::|-|—)?"
+    r")\s*$",
     re.I,
 )
-_TITLE_COPULA_TAIL = re.compile(r"^\s+(?:is|are|was|were)\b", re.I)
+_TITLE_COPULA_TAIL = re.compile(
+    r"^\s+(?:is|was)\s+(?:a|an|the|my|our|one)\b",
+    re.I,
+)
 
 
 def _has_explicit_denial(text: str) -> bool:
@@ -416,7 +425,11 @@ def _has_explicit_denial(text: str) -> bool:
             and after.lstrip().startswith(('"', "'", "”", "’", "`"))
         ):
             continue
-        if _TITLE_INTRO.search(before) or _TITLE_COPULA_TAIL.match(after):
+        words = match.group(0).split()
+        is_title_case = all(w[0].isupper() for w in words)
+        if is_title_case and (
+            _TITLE_INTRO.search(before) or _TITLE_COPULA_TAIL.match(after)
+        ):
             continue
         return True
     return False

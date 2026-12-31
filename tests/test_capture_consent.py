@@ -342,6 +342,9 @@ class CaptureConsent(ProviderCase):
             ("I prefer mint tea so keep it between us.", "User prefers mint tea."),
             ("I prefer mint tea — keep this between us (thanks).", "User prefers mint tea."),
             ("Remember that my favorite song is This Stays Between Us, and keep this between us.", "My favorite song is This Stays Between Us."),
+            ("My preference is: keep this between us.", "User preference is private."),
+            ("The rule is keep this between us.", "User rule is private."),
+            ("What I mean is this stays between us.", "User note is private."),
         )
         for route in ("smart_auto", "smart_tool", "smart_mirror", "manual_tool"):
             for i, (turn, payload) in enumerate(denied_cases, 1):
