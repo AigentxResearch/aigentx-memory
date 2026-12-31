@@ -268,3 +268,70 @@ class CaptureConsent(ProviderCase):
         )
         self.p.on_memory_write("add", "memory", "User prefers mint tea.")
         self.assertEqual([r["text"] for r in self.items()], [turn])
+
+    def test_paired_operational_and_title_allows_vs_scoped_refusals(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from test_memory import ax
+
+        allowed_cases = (
+            (
+                "Remember for my photo editor, temporary previews should not be saved.",
+                "For my photo editor, temporary previews should not be saved.",
+            ),
+            (
+                "Remember that my favorite song is This Stays Between Us.",
+                "My favorite song is This Stays Between Us.",
+            ),
+            (
+                "Remember that raw debug logs should not be stored.",
+                "Raw debug logs should not be stored.",
+            ),
+            (
+                "Remember that intermediate cache files must not be retained.",
+                "Intermediate cache files must not be retained.",
+            ),
+            (
+                "Remember my favorite book is Keep This Between Us.",
+                "My favorite book is Keep This Between Us.",
+            ),
+            (
+                "Remember that the song title is 'This Stays Between Us'.",
+                "The song title is 'This Stays Between Us'.",
+            ),
+        )
+        for route in ("smart_auto", "smart_tool", "smart_mirror", "manual_tool"):
+            for i, (turn, payload) in enumerate(allowed_cases, 1):
+                with self.subTest(allowed_route=route, case=i, turn=turn):
+                    td = tempfile.TemporaryDirectory()
+                    self.addCleanup(td.cleanup)
+                    home = Path(td.name)
+                    mode = "manual" if route == "manual_tool" else "smart"
+                    provider = ax.plugin.memory_factory()
+                    try:
+                        provider.initialize("allow", hermes_home=home, agent_workspace="amber", mode=mode)
+                        provider.on_turn_start(1, turn)
+                        if route == "smart_auto":
+                            provider.sync_turn(turn, "")
+                        elif route in ("smart_tool", "manual_tool"):
+                            res = json.loads(provider.handle_tool_call("aigentx_remember", {"text": payload}))
+                            self.assertIn("id", res, f"{route}: {turn}")
+                        elif route == "smart_mirror":
+                            provider.on_memory_write("add", "memory", payload)
+                        items = json.loads(provider.handle_tool_call("aigentx_list", {"limit": 50}))["results"]
+                        self.assertEqual(len(items), 1, f"{route}: {turn}")
+                    finally:
+                        provider.shutdown()
+
+        denied_cases = (
+            ("I prefer mint tea, these details should not be saved.", "User prefers mint tea."),
+            ("I prefer mint tea, this conversation should not be stored.", "User prefers mint tea."),
+            ("I prefer mint tea, what I just said shouldn't be retained.", "User prefers mint tea."),
+            ("I prefer mint tea, please keep this between us.", "User prefers mint tea."),
+        )
+        for route in ("smart_auto", "smart_tool", "smart_mirror", "manual_tool"):
+            for i, (turn, payload) in enumerate(denied_cases, 1):
+                with self.subTest(denied_route=route, case=i, turn=turn):
+                    self._fresh_route_case(route, i, turn, payload)
+

@@ -247,6 +247,13 @@ _MEMORY_SCOPED_TARGET = (
     + _NOTES_SCOPED_TARGET
     + r"))"
 )
+_PASSIVE_REFUSAL_SUBJECT = (
+    r"(?:"
+    + _PERSONAL_MEMORY_OBJ
+    + r"|these|those|"
+    r"(?:this|the|our|current)\s+(?:chat|conversation|message|turn|session|reply|request|statement)|"
+    r"what\s+i(?:\s+just)?\s+(?:said|shared|mentioned|told\s+you|wrote))"
+)
 _PASSIVE_REFUSAL_VERB = (
     r"(?:saved|remembered|stored|recorded|retained|memorized|persisted)"
 )
@@ -258,6 +265,13 @@ _PASSIVE_STORAGE_TARGET = (
     r"memory\b(?!(?:[ \t]+|-)"
     + _RUNTIME_MEMORY_NOUN
     + r"\b))"
+)
+_PASSIVE_MODAL_NEG = (
+    r"(?:(?:should|must|shall|can|will|would)(?:\s+not|n['’]t|\s+never)|cannot|"
+    r"(?:is|are|was|were)\s+(?:not|never)(?:\s+to)?|"
+    r"(?:do|does)(?:\s+not|n['’]t)\s+need\s+to|"
+    r"need\s+not|no\s+need\s+to)\s+"
+    r"(?:(?:ever|permanently|automatically)\s+)?be\s+"
 )
 _RETENTION_END = (
     r"(?:(?:\s+(?:here|anywhere|permanently|automatically|please|at\s+all)){0,2}"
@@ -314,21 +328,25 @@ _DENY = re.compile(
     r"memory\b(?!(?:[ \t]+|-)"
     + _RUNTIME_MEMORY_NOUN
     + r"\b))|"
-    r"\b(?:(?:this|that|it)\s+stays?|keep\s+(?:this|that|it))\s+between\s+us\b|"
-    r"\b(?:(?:should|must|shall|can|will|would)(?:\s+not|n['’]t|\s+never)|cannot|"
-    r"(?:is|are|was|were)\s+(?:not|never)(?:\s+to)?|"
-    r"(?:do|does)(?:\s+not|n['’]t)\s+need\s+to|"
-    r"need\s+not|no\s+need\s+to)\s+"
-    r"(?:(?:ever|permanently|automatically)\s+)?"
-    r"be\s+"
-    r"(?:"
+    r"(?:(?:^|[.!?;,\n])\s*(?:(?:and|or|but|so|please|let['’]?s)\s+){0,2}|\b(?:please|let['’]?s)\s+)"
+    r"(?:(?:this|that|it)\s+stays?|keep\s+(?:this|that|it))\s+between\s+us"
+    r"(?:\s+(?:please|okay|ok|alright|for\s+now))?(?=[.!?;,\n]|$|\s+(?:and|or|but|so)\b)|"
+    r"\b"
+    + _PASSIVE_REFUSAL_SUBJECT
+    + r"\s+"
+    + _PASSIVE_MODAL_NEG
     + _PASSIVE_REFUSAL_VERB
     + _RETENTION_END
     + r"|"
+    r"\b"
+    + _PASSIVE_MODAL_NEG
+    + r"(?:"
+    + _PASSIVE_REFUSAL_VERB
+    + r"|"
     + _PASSIVE_MEMORY_VERB
-    + r"\s+(?:to|in|into)\s+"
+    + r")\s+(?:to|in|into)\s+"
     + _PASSIVE_STORAGE_TARGET
-    + r")|"
+    + r"|"
     r"\bmemory\s+(?:mein|me|mai|main)\s+(?:(?:add|daal\w*|dal\w*|save|store|rakh\w*|likh\w*)\s+"
     r"(?:mat|mt|na(?:\s+karo|\s+karna|\s+karein)?|nahi|nhi)|"
     r"(?:mat|mt|na|nahi|nhi)\s+(?:add|daal\w*|dal\w*|save|store|rakh\w*|likh\w*))\b|"
