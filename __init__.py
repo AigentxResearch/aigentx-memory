@@ -229,6 +229,9 @@ _PERSONAL_MEMORY_OBJ = (
     r"(?:any\s+of\s+(?:my|these|those)|(?:this|that|these|those|my|any|such)(?:\s+personal)?|personal)\s+"
     r"(?:details?|info(?:rmation)?|facts?|preferences?|notes?|profile))"
 )
+_NOTES_SCOPED_TARGET = (
+    r"(?:your\s+(?:long[- ]term\s+|saved\s+)?|(?:long[- ]term|saved)\s+)notes\b"
+)
 _MEMORY_TARGET_TAIL = (
     r"(?:\b(?:your|long[- ]term|saved)\s+memory\b|\bmemory\b(?!(?:[ \t]+|-)"
     + _RUNTIME_MEMORY_NOUN
@@ -240,7 +243,48 @@ _MEMORY_SCOPED_TARGET = (
     + r"\b[^.!?\n]{0,40}"
     + _MEMORY_TARGET_TAIL
     + r"|"
-    r"[^.!?\n]{0,40}\b(?:to|in|into)\s+(?:your\s+(?:long[- ]term\s+|saved\s+)?|(?:long[- ]term|saved)\s+)memory\b)"
+    r"[^.!?\n]{0,40}\b(?:to|in|into)\s+(?:(?:your\s+(?:long[- ]term\s+|saved\s+)?|(?:long[- ]term|saved)\s+)memory\b|"
+    + _NOTES_SCOPED_TARGET
+    + r"))"
+)
+_PASSIVE_REFUSAL_SUBJECT = (
+    r"(?:"
+    + _PERSONAL_MEMORY_OBJ
+    + r"|these|those|"
+    r"(?:this|the|our|current)\s+(?:chat|conversation|message|turn|session|reply|request|statement)|"
+    r"what\s+i(?:\s+just)?\s+(?:said|shared|mentioned|told\s+you|wrote))"
+)
+_PASSIVE_REFUSAL_VERB = (
+    r"(?:saved|remembered|stored|recorded|retained|memorized|persisted)"
+)
+_PASSIVE_MEMORY_VERB = r"(?:added|put|written|committed|kept)"
+_EXPLICIT_AI_STORAGE_TARGET = (
+    r"(?:(?:your\s+(?:long[- ]term\s+|saved\s+)?|(?:long[- ]term|saved)\s+)memory\b|"
+    + _NOTES_SCOPED_TARGET
+    + r")"
+)
+_PASSIVE_STORAGE_TARGET = (
+    r"(?:"
+    + _EXPLICIT_AI_STORAGE_TARGET
+    + r"|"
+    r"notes\b|"
+    r"memory\b(?!(?:[ \t]+|-)"
+    + _RUNTIME_MEMORY_NOUN
+    + r"\b))"
+)
+_PASSIVE_MODAL_NEG = (
+    r"(?:(?:should|must|shall|can|will|would)(?:\s+not|n['’]t|\s+never)|cannot|"
+    r"(?:is|are|was|were)\s+(?:not|never)(?:\s+to)?|"
+    r"(?:do|does)(?:\s+not|n['’]t)\s+need\s+to|"
+    r"need\s+not|no\s+need\s+to)\s+"
+    r"(?:(?:ever|permanently|automatically)\s+)?be\s+"
+)
+_RETENTION_END = (
+    r"(?:(?:\s+(?:here|anywhere|permanently|automatically|please|at\s+all)){0,2}"
+    r"(?=[.!?;,\n]|$|\s+(?:and|or|but|so)\b)|"
+    r"\s+(?:to|in|into)\s+"
+    + _PASSIVE_STORAGE_TARGET
+    + r")"
 )
 _RECORD_PERSIST_TARGET = (
     r"(?:"
@@ -282,12 +326,35 @@ _DENY = re.compile(
     r"(?:record|persist)\s+"
     + _RECORD_PERSIST_TARGET
     + r")|"
-    r"\bkeep\s+"
+    r"\b(?:keep|leave)\s+"
     + _PERSONAL_MEMORY_OBJ
     + r"\s+out of "
-    r"(?:(?:your\s+(?:long[- ]term\s+)?|long[- ]term\s+)memory\b|memory\b(?!(?:[ \t]+|-)"
+    r"(?:(?:(?:your|my)\s+)?(?:(?:long[- ]term|saved)\s+)?notes\b|"
+    r"(?:your\s+(?:long[- ]term\s+|saved\s+)?|(?:long[- ]term|saved)\s+)memory\b|"
+    r"memory\b(?!(?:[ \t]+|-)"
     + _RUNTIME_MEMORY_NOUN
     + r"\b))|"
+    r"\b"
+    + _PASSIVE_REFUSAL_SUBJECT
+    + r"\s+"
+    + _PASSIVE_MODAL_NEG
+    + r"(?:"
+    + _PASSIVE_REFUSAL_VERB
+    + _RETENTION_END
+    + r"|"
+    + _PASSIVE_MEMORY_VERB
+    + r"\s+(?:to|in|into)\s+"
+    + _PASSIVE_STORAGE_TARGET
+    + r")|"
+    r"\b"
+    + _PASSIVE_MODAL_NEG
+    + r"(?:"
+    + _PASSIVE_REFUSAL_VERB
+    + r"|"
+    + _PASSIVE_MEMORY_VERB
+    + r")\s+(?:to|in|into)\s+"
+    + _EXPLICIT_AI_STORAGE_TARGET
+    + r"|"
     r"\bmemory\s+(?:mein|me|mai|main)\s+(?:(?:add|daal\w*|dal\w*|save|store|rakh\w*|likh\w*)\s+"
     r"(?:mat|mt|na(?:\s+karo|\s+karna|\s+karein)?|nahi|nhi)|"
     r"(?:mat|mt|na|nahi|nhi)\s+(?:add|daal\w*|dal\w*|save|store|rakh\w*|likh\w*))\b|"
@@ -331,6 +398,61 @@ _REVISION_TARGET = re.compile(
     r"(?:(?:this\s+)?(?:fact|memory|preference|version|id)\s*[:=]?\s*#?\s*|#)([1-9][0-9]{0,18})",
     re.I,
 )
+
+
+_CONFIDENTIALITY_CLAUSE = re.compile(
+    r"\b(?:(?:this|that|it)\s+stays?|keep\s+(?:this|that|it))\s+between\s+us\b",
+    re.I,
+)
+_TITLE_NOUN = (
+    r"(?:song|track|album|book|movie|film|show|series|novel|poem|story|"
+    r"title|episode|chapter|podcast|game|play|slogan|motto)"
+)
+_TITLE_INTRO = re.compile(
+    r"(?:"
+    r"\b(?:called|named|titled|entitled|labeled|labelled)\s*(?::|-|—)?|"
+    r"\b" + _TITLE_NOUN + r"(?:\s+(?:is|was))?\s*(?::|-|—)?|"
+    r"\b" + _TITLE_NOUN + r"\s+(?:name|title)\s+(?:is|was)\s*(?::|-|—)?"
+    r")\s*$",
+    re.I,
+)
+_TITLE_COPULA_TAIL = re.compile(
+    r"^\s+(?:is|was)\s+(?:a|an|the|my|our|one)\b",
+    re.I,
+)
+_MEDIA_TITLE_VERB = re.compile(
+    r"\b(?:listen(?:s|ed|ing)?\s+to|hear(?:s|d|ing)?|play(?:s|ed|ing)?|"
+    r"sing(?:s|ing)?|sang|read(?:s|ing)?|watch(?:es|ed|ing)?|"
+    r"stream(?:s|ed|ing)?|lov(?:e|es|ed|ing)|lik(?:e|es|ed|ing)|"
+    r"enjoy(?:s|ed|ing)?|recommend(?:s|ed|ing)?)\s+$",
+    re.I,
+)
+_OPEN_QUOTES = ('"', "'", "“", "‘", "`", "«", "‹", "「", "『")
+_CLOSE_QUOTES = ('"', "'", "”", "’", "`", "»", "›", "」", "』")
+
+
+def _has_explicit_denial(text: str) -> bool:
+    """Return True when text expresses an explicit retention or confidentiality refusal."""
+    if not text:
+        return False
+    if _DENY.search(text):
+        return True
+    for match in _CONFIDENTIALITY_CLAUSE.finditer(text):
+        before = text[: match.start()]
+        after = text[match.end() :]
+        if (
+            before.rstrip().endswith(_OPEN_QUOTES)
+            and after.lstrip().startswith(_CLOSE_QUOTES)
+        ):
+            continue
+        if (
+            _TITLE_INTRO.search(before)
+            or _TITLE_COPULA_TAIL.match(after)
+            or _MEDIA_TITLE_VERB.search(before)
+        ):
+            continue
+        return True
+    return False
 
 
 def _revision_ids(tail):
@@ -1621,7 +1743,7 @@ class AigentxMemoryProvider(MemoryProvider):
             manual = self.mode == "manual" and not (
                 _MANUAL_SAVE.search(text) or _LOCAL_REQUEST.match(text)
             )
-            denied = manual or _DENY.search(text)
+            denied = manual or _has_explicit_denial(text)
             self._reset_turn(
                 bool(denied or _uncertain_capture(text)),
                 statement=_mixed_statement(text) if self.mode == "smart" and not denied else "",
@@ -1682,7 +1804,7 @@ class AigentxMemoryProvider(MemoryProvider):
         t = (text or "").strip()
         if not t:
             return {"error": "empty_text"}
-        if turn.blocked or self._agent_context != "primary" or _DENY.search(t):
+        if turn.blocked or self._agent_context != "primary" or _has_explicit_denial(t):
             reason = (
                 "secret_refused"
                 if turn.blocked and turn.blocked_reason == "secret"
@@ -1726,7 +1848,7 @@ class AigentxMemoryProvider(MemoryProvider):
         )
         tags = sorted(set(x.strip() for x in _as_str_list(tags) if x.strip()))
         if len(ent) + len(tags) > 32 or any(
-            "\x00" in x or len(x) > 120 or _DENY.search(x) for x in ent + tags
+            "\x00" in x or len(x) > 120 or _has_explicit_denial(x) for x in ent + tags
         ):
             return {"error": "invalid_metadata"}
         now = _now()
@@ -2345,7 +2467,7 @@ class AigentxMemoryProvider(MemoryProvider):
                 or self.mode != "smart"
                 or not text
                 or len(text) > 500
-                or _DENY.search(text)
+                or _has_explicit_denial(text)
                 or _contains_secret(text)
             ):
                 return
