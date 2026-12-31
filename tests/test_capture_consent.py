@@ -300,6 +300,14 @@ class CaptureConsent(ProviderCase):
                 "Remember that the song title is 'This Stays Between Us'.",
                 "The song title is 'This Stays Between Us'.",
             ),
+            (
+                "Remember that This Stays Between Us is my favorite song.",
+                "This Stays Between Us is my favorite song.",
+            ),
+            (
+                "Remember my favorite song: This Stays Between Us.",
+                "My favorite song: This Stays Between Us.",
+            ),
         )
         for route in ("smart_auto", "smart_tool", "smart_mirror", "manual_tool"):
             for i, (turn, payload) in enumerate(allowed_cases, 1):
@@ -329,6 +337,11 @@ class CaptureConsent(ProviderCase):
             ("I prefer mint tea, this conversation should not be stored.", "User prefers mint tea."),
             ("I prefer mint tea, what I just said shouldn't be retained.", "User prefers mint tea."),
             ("I prefer mint tea, please keep this between us.", "User prefers mint tea."),
+            ("I prefer mint tea and keep this between us.", "User prefers mint tea."),
+            ("I prefer mint tea but this stays between us.", "User prefers mint tea."),
+            ("I prefer mint tea so keep it between us.", "User prefers mint tea."),
+            ("I prefer mint tea — keep this between us (thanks).", "User prefers mint tea."),
+            ("Remember that my favorite song is This Stays Between Us, and keep this between us.", "My favorite song is This Stays Between Us."),
         )
         for route in ("smart_auto", "smart_tool", "smart_mirror", "manual_tool"):
             for i, (turn, payload) in enumerate(denied_cases, 1):

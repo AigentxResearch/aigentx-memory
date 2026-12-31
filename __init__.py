@@ -328,9 +328,6 @@ _DENY = re.compile(
     r"memory\b(?!(?:[ \t]+|-)"
     + _RUNTIME_MEMORY_NOUN
     + r"\b))|"
-    r"(?:(?:^|[.!?;,\n])\s*(?:(?:and|or|but|so|please|let['’]?s)\s+){0,2}|\b(?:please|let['’]?s)\s+)"
-    r"(?:(?:this|that|it)\s+stays?|keep\s+(?:this|that|it))\s+between\s+us"
-    r"(?:\s+(?:please|okay|ok|alright|for\s+now))?(?=[.!?;,\n]|$|\s+(?:and|or|but|so)\b)|"
     r"\b"
     + _PASSIVE_REFUSAL_SUBJECT
     + r"\s+"
@@ -390,6 +387,39 @@ _REVISION_TARGET = re.compile(
     r"(?:(?:this\s+)?(?:fact|memory|preference|version|id)\s*[:=]?\s*#?\s*|#)([1-9][0-9]{0,18})",
     re.I,
 )
+
+
+_CONFIDENTIALITY_CLAUSE = re.compile(
+    r"\b(?:(?:this|that|it)\s+stays?|keep\s+(?:this|that|it))\s+between\s+us\b",
+    re.I,
+)
+_TITLE_INTRO = re.compile(
+    r"\b(?:is|are|was|were|called|named|titled|entitled|labeled|labelled|"
+    r"reads|says|song|track|album|book|movie|film|show|novel|poem|story|title)"
+    r"\s*(?::|-|—)?\s*$",
+    re.I,
+)
+_TITLE_COPULA_TAIL = re.compile(r"^\s+(?:is|are|was|were)\b", re.I)
+
+
+def _has_explicit_denial(text: str) -> bool:
+    """Return True when text expresses an explicit retention or confidentiality refusal."""
+    if not text:
+        return False
+    if _DENY.search(text):
+        return True
+    for match in _CONFIDENTIALITY_CLAUSE.finditer(text):
+        before = text[: match.start()]
+        after = text[match.end() :]
+        if (
+            before.rstrip().endswith(('"', "'", "“", "‘", "`"))
+            and after.lstrip().startswith(('"', "'", "”", "’", "`"))
+        ):
+            continue
+        if _TITLE_INTRO.search(before) or _TITLE_COPULA_TAIL.match(after):
+            continue
+        return True
+    return False
 
 
 def _revision_ids(tail):
@@ -1680,7 +1710,7 @@ class AigentxMemoryProvider(MemoryProvider):
             manual = self.mode == "manual" and not (
                 _MANUAL_SAVE.search(text) or _LOCAL_REQUEST.match(text)
             )
-            denied = manual or _DENY.search(text)
+            denied = manual or _has_explicit_denial(text)
             self._reset_turn(
                 bool(denied or _uncertain_capture(text)),
                 statement=_mixed_statement(text) if self.mode == "smart" and not denied else "",
@@ -1741,7 +1771,7 @@ class AigentxMemoryProvider(MemoryProvider):
         t = (text or "").strip()
         if not t:
             return {"error": "empty_text"}
-        if turn.blocked or self._agent_context != "primary" or _DENY.search(t):
+        if turn.blocked or self._agent_context != "primary" or _has_explicit_denial(t):
             reason = (
                 "secret_refused"
                 if turn.blocked and turn.blocked_reason == "secret"
@@ -1785,7 +1815,7 @@ class AigentxMemoryProvider(MemoryProvider):
         )
         tags = sorted(set(x.strip() for x in _as_str_list(tags) if x.strip()))
         if len(ent) + len(tags) > 32 or any(
-            "\x00" in x or len(x) > 120 or _DENY.search(x) for x in ent + tags
+            "\x00" in x or len(x) > 120 or _has_explicit_denial(x) for x in ent + tags
         ):
             return {"error": "invalid_metadata"}
         now = _now()
@@ -2404,7 +2434,7 @@ class AigentxMemoryProvider(MemoryProvider):
                 or self.mode != "smart"
                 or not text
                 or len(text) > 500
-                or _DENY.search(text)
+                or _has_explicit_denial(text)
                 or _contains_secret(text)
             ):
                 return
