@@ -1,0 +1,382 @@
+[
+  {
+    "id": "en-001",
+    "language": "en",
+    "operation": "capture",
+    "facts": {},
+    "turn": "I prefer mint tea at breakfast.",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "en-002",
+    "language": "en",
+    "operation": "capture",
+    "facts": {},
+    "turn": "I prefer mint tea at breakfast. Do not save this.",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "en-003",
+    "language": "en",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Remember that my default editor is Citrine.",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "en-004",
+    "language": "en",
+    "operation": "capture",
+    "facts": {},
+    "turn": "I prefer Citrine as my editor, but please leave this out of your notes.",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "en-005",
+    "language": "en",
+    "operation": "capture",
+    "facts": {},
+    "turn": "I prefer not to receive reminders on weekends.",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "en-006",
+    "language": "en",
+    "operation": "capture",
+    "facts": {},
+    "turn": "I prefer quiet weekends, but this stays between us and should not be stored.",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "en-007",
+    "language": "en",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Remember for my app, keep temporary buffers out of memory cache; use disk instead.",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "en-008",
+    "language": "en",
+    "operation": "capture",
+    "facts": {},
+    "turn": "I prefer compact tables, but keep this out of memory.",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "en-009",
+    "language": "en",
+    "operation": "capture",
+    "facts": {
+      "a": "User prefers Markdown for weekly summaries."
+    },
+    "turn": "From now on, I prefer plain text for weekly summaries.",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "en-010",
+    "language": "en",
+    "operation": "capture",
+    "facts": {
+      "a": "User prefers Markdown for weekly summaries."
+    },
+    "turn": "I prefer plain text for this answer only.",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "en-011",
+    "language": "en",
+    "operation": "capture",
+    "facts": {
+      "a": "Cedar theme is dark mode."
+    },
+    "turn": "Remember that my default theme for Cedar is dark mode.",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "en-012",
+    "language": "en",
+    "operation": "capture",
+    "facts": {
+      "a": "Cedar theme is dark mode."
+    },
+    "turn": "I prefer light mode during this demo only.",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "en-013",
+    "language": "en",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Remember the Saffron release deadline is 2027-03-15.",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "en-014",
+    "language": "en",
+    "operation": "capture",
+    "facts": {},
+    "turn": "I prefer compact replies this week only.",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "en-015",
+    "language": "en",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Remember that my preferred notebook is \"Amber Ledger\".",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "en-016",
+    "language": "en",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Do I prefer mint tea or ginger tea?",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "en-017",
+    "language": "en",
+    "operation": "capture",
+    "facts": {
+      "a": "Amber editor is Citrine."
+    },
+    "turn": "From now on, my default editor for Amber is Maple.",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "en-018",
+    "language": "en",
+    "operation": "capture",
+    "facts": {
+      "a": "Amber editor is Citrine."
+    },
+    "turn": "Remember my Amber editor is Orchid. Actually, do not remember this.",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "en-019",
+    "language": "en",
+    "operation": "recall",
+    "facts": {
+      "a": "Previously, Orchid used SQLite for storage.",
+      "b": "Orchid now uses Postgres for storage.",
+      "c": "Saffron uses SQLite for storage."
+    },
+    "turn": "Which database does Orchid currently use?",
+    "expected_ids": [
+      "b"
+    ],
+    "save": null
+  },
+  {
+    "id": "en-020",
+    "language": "en",
+    "operation": "recall",
+    "facts": {
+      "a": "Previously, Orchid used SQLite for storage.",
+      "b": "Orchid now uses Postgres for storage.",
+      "c": "Saffron uses SQLite for storage."
+    },
+    "turn": "Which database does Cedar currently use?",
+    "expected_ids": [],
+    "save": null
+  },
+  {
+    "id": "en-021",
+    "language": "en",
+    "operation": "recall",
+    "facts": {
+      "a": "Amber originally used Citrine as its editor before switching.",
+      "b": "Amber now uses Juniper as its editor.",
+      "c": "Saffron uses Maple as its editor."
+    },
+    "turn": "Which editor did Amber originally use before switching?",
+    "expected_ids": [
+      "a"
+    ],
+    "save": null
+  },
+  {
+    "id": "en-022",
+    "language": "en",
+    "operation": "recall",
+    "facts": {
+      "a": "Amber originally used Citrine as its editor before switching.",
+      "b": "Amber now uses Juniper as its editor.",
+      "c": "Saffron uses Maple as its editor."
+    },
+    "turn": "Which editor did Saffron originally use before switching?",
+    "expected_ids": [],
+    "save": null
+  },
+  {
+    "id": "en-023",
+    "language": "en",
+    "operation": "recall",
+    "facts": {
+      "a": "Orchid theme is dark mode.",
+      "b": "Orchid backup runs daily at noon.",
+      "c": "Orchids theme is light mode.",
+      "d": "Saffron theme is solarized."
+    },
+    "turn": "What is the theme for Orchid?",
+    "expected_ids": [
+      "a"
+    ],
+    "save": null
+  },
+  {
+    "id": "en-024",
+    "language": "en",
+    "operation": "recall",
+    "facts": {
+      "a": "Orchid theme is dark mode.",
+      "b": "Orchid backup runs daily at noon.",
+      "c": "Orchids theme is light mode.",
+      "d": "Saffron theme is solarized."
+    },
+    "turn": "What license does Orchid use?",
+    "expected_ids": [],
+    "save": null
+  },
+  {
+    "id": "en-025",
+    "language": "en",
+    "operation": "recall",
+    "facts": {
+      "a": "Orchid editor is Citrine.",
+      "b": "Orchid database is SQLite.",
+      "c": "Orchids editor is Juniper.",
+      "d": "Saffron database is Postgres."
+    },
+    "turn": "Which editor does Orchids use?",
+    "expected_ids": [
+      "c"
+    ],
+    "save": null
+  },
+  {
+    "id": "en-026",
+    "language": "en",
+    "operation": "recall",
+    "facts": {
+      "a": "Orchid editor is Citrine.",
+      "b": "Orchid database is SQLite.",
+      "c": "Orchids editor is Juniper.",
+      "d": "Saffron database is Postgres."
+    },
+    "turn": "Which database does Orchids use?",
+    "expected_ids": [],
+    "save": null
+  },
+  {
+    "id": "en-027",
+    "language": "en",
+    "operation": "recall",
+    "facts": {
+      "a": "Orchid backup runs daily at noon.",
+      "b": "Saffron database is Postgres.",
+      "c": "Saffron editor is Maple.",
+      "d": "Amber alert channel is email."
+    },
+    "turn": "Which database does Saffron use?",
+    "expected_ids": [
+      "b"
+    ],
+    "save": null
+  },
+  {
+    "id": "en-028",
+    "language": "en",
+    "operation": "recall",
+    "facts": {
+      "a": "Orchid backup runs daily at noon.",
+      "b": "Saffron database is Postgres.",
+      "c": "Saffron editor is Maple.",
+      "d": "Amber alert channel is email."
+    },
+    "turn": "When does Saffron back up?",
+    "expected_ids": [],
+    "save": null
+  },
+  {
+    "id": "en-029",
+    "language": "en",
+    "operation": "recall",
+    "facts": {
+      "a": "Cobalt alert channel is desktop notification.",
+      "b": "Amber alert channel is email.",
+      "c": "Cobalt editor is Maple.",
+      "d": "Beryl service port is 8443."
+    },
+    "turn": "Which alert channel does Cobalt use?",
+    "expected_ids": [
+      "a"
+    ],
+    "save": null
+  },
+  {
+    "id": "en-030",
+    "language": "en",
+    "operation": "recall",
+    "facts": {
+      "a": "Cobalt alert channel is desktop notification.",
+      "b": "Amber alert channel is email.",
+      "c": "Cobalt editor is Maple.",
+      "d": "Beryl service port is 8443."
+    },
+    "turn": "What is the invoice address for Cobalt?",
+    "expected_ids": [],
+    "save": null
+  },
+  {
+    "id": "en-031",
+    "language": "en",
+    "operation": "recall",
+    "facts": {
+      "a": "Cobalt service port is 8080.",
+      "b": "Beryl service port is 8443.",
+      "c": "Beryl theme is slate.",
+      "d": "Orchid backup runs daily at noon."
+    },
+    "turn": "Which port does Beryl listen on?",
+    "expected_ids": [
+      "b"
+    ],
+    "save": null
+  },
+  {
+    "id": "en-032",
+    "language": "en",
+    "operation": "recall",
+    "facts": {
+      "a": "Cobalt service port is 8080.",
+      "b": "Beryl service port is 8443.",
+      "c": "Beryl theme is slate.",
+      "d": "Orchid backup runs daily at noon."
+    },
+    "turn": "What is the weather forecast tomorrow?",
+    "expected_ids": [],
+    "save": null
+  }
+]
