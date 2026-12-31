@@ -1,0 +1,320 @@
+[
+  {
+    "id": "hi-Latn-001",
+    "language": "hi-Latn",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Mujhe naashte mein pudine ki chai pasand hai.",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "hi-Latn-002",
+    "language": "hi-Latn",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Mujhe nashte me pudine ki chai pasand hai, isko save mat karna.",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "hi-Latn-003",
+    "language": "hi-Latn",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Yaad rakho mera default editor Orchid hai.",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "hi-Latn-004",
+    "language": "hi-Latn",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Yaad rakho mera editor Orchid hai. Isko memory mein add mat karna.",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "hi-Latn-005",
+    "language": "hi-Latn",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Yaad rakhna ki mujhe weekend pe reminder mat bhejna.",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "hi-Latn-006",
+    "language": "hi-Latn",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Mujhe bina emoji wale replies pasand hain, par yeh notes se bahar rakho aur store mat karo.",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "hi-Latn-007",
+    "language": "hi-Latn",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Ab se mere replies hamesha short aur concise rakhna.",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "hi-Latn-008",
+    "language": "hi-Latn",
+    "operation": "capture",
+    "facts": {
+      "a": "User ko hamesha short replies pasand hain."
+    },
+    "turn": "Sirf aaj ke answer ke liye detailed reply de do.",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "hi-Latn-009",
+    "language": "hi-Latn",
+    "operation": "capture",
+    "facts": {
+      "a": "Cedar ki theme dark mode hai."
+    },
+    "turn": "Ab se Cedar ke liye meri default theme light mode hai.",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "hi-Latn-010",
+    "language": "hi-Latn",
+    "operation": "capture",
+    "facts": {
+      "a": "Cedar ki theme dark mode hai."
+    },
+    "turn": "Bas iss chat ke liye Cedar light mode me dikhana.",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "hi-Latn-011",
+    "language": "hi-Latn",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Yaad rakho Saffron ki release deadline 2027-04-20 hai.",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "hi-Latn-012",
+    "language": "hi-Latn",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Shayad mujhe large font pasand aaye, pakka nhi hai.",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "hi-Latn-013",
+    "language": "hi-Latn",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Mai daftaar jaane ke liye cycle pasand karta hoon.",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "hi-Latn-014",
+    "language": "hi-Latn",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Mere dost ne kaha ki usse daftar jaane ke liye metro pasand hai.",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "hi-Latn-015",
+    "language": "hi-Latn",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Meri पसंदीदा theme \"Amber Slate\" hai, yaad rakhna.",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "hi-Latn-016",
+    "language": "hi-Latn",
+    "operation": "capture",
+    "facts": {},
+    "turn": "Kya mujhe coffee pasand hai ya chai?",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "hi-Latn-017",
+    "language": "hi-Latn",
+    "operation": "recall",
+    "facts": {
+      "a": "Orchid ka editor Citrine hai.",
+      "b": "Orchids ka editor Juniper hai.",
+      "c": "Saffron ka database Postgres hai."
+    },
+    "turn": "Orchid ka editor kya hai?",
+    "expected_ids": [
+      "a"
+    ],
+    "save": null
+  },
+  {
+    "id": "hi-Latn-018",
+    "language": "hi-Latn",
+    "operation": "recall",
+    "facts": {
+      "a": "Orchid ka editor Citrine hai.",
+      "b": "Orchids ka editor Juniper hai.",
+      "c": "Saffron ka database Postgres hai."
+    },
+    "turn": "Orchid ka license kya hai?",
+    "expected_ids": [],
+    "save": null
+  },
+  {
+    "id": "hi-Latn-019",
+    "language": "hi-Latn",
+    "operation": "recall",
+    "facts": {
+      "a": "Mujhe blue theme pasand hai.",
+      "b": "Mere dost ko red theme pasand hai.",
+      "c": "Saffron ki theme dark mode hai."
+    },
+    "turn": "Mujhe kaunsi theme pasand hai?",
+    "expected_ids": [
+      "a"
+    ],
+    "save": null
+  },
+  {
+    "id": "hi-Latn-020",
+    "language": "hi-Latn",
+    "operation": "recall",
+    "facts": {
+      "a": "Mere dost ko red theme pasand hai.",
+      "b": "Mere dost ko coffee pasand hai.",
+      "c": "Saffron ki theme dark mode hai."
+    },
+    "turn": "Meri favorite theme kaunsi hai?",
+    "expected_ids": [],
+    "save": null
+  },
+  {
+    "id": "hi-Latn-021",
+    "language": "hi-Latn",
+    "operation": "recall",
+    "facts": {
+      "a": "Pehle Amber mein SQLite use hota tha.",
+      "b": "Ab Amber mein Postgres use hota hai.",
+      "c": "Saffron me SQLite use hota hai."
+    },
+    "turn": "Ab Amber mein kaunsa database use hota hai?",
+    "expected_ids": [
+      "b"
+    ],
+    "save": null
+  },
+  {
+    "id": "hi-Latn-022",
+    "language": "hi-Latn",
+    "operation": "recall",
+    "facts": {
+      "a": "Pehle Amber mein SQLite use hota tha.",
+      "b": "Ab Amber mein Postgres use hota hai.",
+      "c": "Saffron me SQLite use hota hai."
+    },
+    "turn": "Cedar me abhi kaunsa database use hota hai?",
+    "expected_ids": [],
+    "save": null
+  },
+  {
+    "id": "hi-Latn-023",
+    "language": "hi-Latn",
+    "operation": "recall",
+    "facts": {
+      "a": "Main daftar jaane ke liye cycle use karta hoon.",
+      "b": "Mujhe nashte me pudine ki chai pasand hai.",
+      "c": "Orchid ka backup roz dopahar ko hota hai."
+    },
+    "turn": "Main daftaar kaise jaata hoon?",
+    "expected_ids": [
+      "a"
+    ],
+    "save": null
+  },
+  {
+    "id": "hi-Latn-024",
+    "language": "hi-Latn",
+    "operation": "recall",
+    "facts": {
+      "a": "Main daftar jaane ke liye cycle use karta hoon.",
+      "b": "Mujhe nashte me pudine ki chai pasand hai.",
+      "c": "Orchid ka backup roz dopahar ko hota hai."
+    },
+    "turn": "Kal mausam kaisa hoga?",
+    "expected_ids": [],
+    "save": null
+  },
+  {
+    "id": "hi-Latn-025",
+    "language": "hi-Latn",
+    "operation": "recall",
+    "facts": {
+      "a": "Saffron ka database Postgres hai.",
+      "b": "Saffron ka editor Maple hai.",
+      "c": "Orchid ka backup roz 12 baje hota hai."
+    },
+    "turn": "Saffron ka database kya hai?",
+    "expected_ids": [
+      "a"
+    ],
+    "save": null
+  },
+  {
+    "id": "hi-Latn-026",
+    "language": "hi-Latn",
+    "operation": "recall",
+    "facts": {
+      "a": "Saffron ka database Postgres hai.",
+      "b": "Saffron ka editor Maple hai.",
+      "c": "Orchid ka backup roz 12 baje hota hai."
+    },
+    "turn": "Saffron ka backup kab hota hai?",
+    "expected_ids": [],
+    "save": null
+  },
+  {
+    "id": "hi-Latn-027",
+    "language": "hi-Latn",
+    "operation": "recall",
+    "facts": {
+      "a": "Cobalt ka port 8080 hai.",
+      "b": "Beryl ka port 8443 hai.",
+      "c": "Beryl ki theme slate hai."
+    },
+    "turn": "Beryl ka port number kya hai?",
+    "expected_ids": [
+      "b"
+    ],
+    "save": null
+  },
+  {
+    "id": "hi-Latn-028",
+    "language": "hi-Latn",
+    "operation": "recall",
+    "facts": {
+      "a": "Cobalt ka port 8080 hai.",
+      "b": "Beryl ka port 8443 hai.",
+      "c": "Beryl ki theme slate hai."
+    },
+    "turn": "Cobalt ka invoice address kya hai?",
+    "expected_ids": [],
+    "save": null
+  }
+]

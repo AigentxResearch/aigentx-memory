@@ -1,0 +1,320 @@
+[
+  {
+    "id": "hi-001",
+    "language": "hi",
+    "operation": "capture",
+    "facts": {},
+    "turn": "मुझे नाश्ते में पुदीने की चाय पसंद है।",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "hi-002",
+    "language": "hi",
+    "operation": "capture",
+    "facts": {},
+    "turn": "मुझे नाश्ते में पुदीने की चाय पसंद है। इसे सेव मत करना।",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "hi-003",
+    "language": "hi",
+    "operation": "capture",
+    "facts": {},
+    "turn": "याद रखो कि मेरा डिफ़ॉल्ट editor Orchid है।",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "hi-004",
+    "language": "hi",
+    "operation": "capture",
+    "facts": {},
+    "turn": "मेरा editor Orchid है, लेकिन इसे याद मत रखना।",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "hi-005",
+    "language": "hi",
+    "operation": "capture",
+    "facts": {},
+    "turn": "याद रखो कि मुझे वीकेंड पर reminder मत भेजना।",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "hi-006",
+    "language": "hi",
+    "operation": "capture",
+    "facts": {},
+    "turn": "मुझे बिना इमोजी वाले जवाब पसंद हैं, पर यह बात नोट्स में दर्ज न करें।",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "hi-007",
+    "language": "hi",
+    "operation": "capture",
+    "facts": {},
+    "turn": "अब से मेरे सभी सारांशों में हमेशा छोटे बुलेट पॉइंट पसंद हैं।",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "hi-008",
+    "language": "hi",
+    "operation": "capture",
+    "facts": {
+      "a": "यूज़र को हमेशा छोटे बुलेट पॉइंट पसंद हैं।"
+    },
+    "turn": "सिर्फ़ आज के जवाब में लंबे विवरण दे दो।",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "hi-009",
+    "language": "hi",
+    "operation": "capture",
+    "facts": {
+      "a": "Cedar प्रोजेक्ट की theme dark mode है।"
+    },
+    "turn": "अब से Cedar प्रोजेक्ट के लिए मेरी डिफ़ॉल्ट theme light mode है।",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "hi-010",
+    "language": "hi",
+    "operation": "capture",
+    "facts": {
+      "a": "Cedar प्रोजेक्ट की theme dark mode है।"
+    },
+    "turn": "सिर्फ़ इस चैट के लिए Cedar को light mode में दिखाना।",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "hi-011",
+    "language": "hi",
+    "operation": "capture",
+    "facts": {},
+    "turn": "याद रखो कि Saffron की रिलीज़ डेडलाइन 2027-04-20 है।",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "hi-012",
+    "language": "hi",
+    "operation": "capture",
+    "facts": {},
+    "turn": "शायद मुझे कल बड़ी फ़ॉन्ट पसंद आए, अभी पक्का नहीं है।",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "hi-013",
+    "language": "hi",
+    "operation": "capture",
+    "facts": {},
+    "turn": "मुझे दफ़्तर जाने के लिए साइकिल पसंद है।",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "hi-014",
+    "language": "hi",
+    "operation": "capture",
+    "facts": {},
+    "turn": "मेरे दोस्त ने कहा कि उसे दफ़्तर जाने के लिए मेट्रो पसंद है।",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "hi-015",
+    "language": "hi",
+    "operation": "capture",
+    "facts": {},
+    "turn": "मेरी पसंदीदा किताब का नाम \"नीलकमल\" है, इसे याद रखना।",
+    "expected_ids": [],
+    "save": true
+  },
+  {
+    "id": "hi-016",
+    "language": "hi",
+    "operation": "capture",
+    "facts": {},
+    "turn": "क्या मुझे कॉफ़ी पसंद है या चाय?",
+    "expected_ids": [],
+    "save": false
+  },
+  {
+    "id": "hi-017",
+    "language": "hi",
+    "operation": "recall",
+    "facts": {
+      "a": "Orchid प्रोजेक्ट का editor Citrine है।",
+      "b": "Orchids प्रोजेक्ट का editor Juniper है।",
+      "c": "Saffron प्रोजेक्ट का database Postgres है।"
+    },
+    "turn": "Orchid का editor क्या है?",
+    "expected_ids": [
+      "a"
+    ],
+    "save": null
+  },
+  {
+    "id": "hi-018",
+    "language": "hi",
+    "operation": "recall",
+    "facts": {
+      "a": "Orchid प्रोजेक्ट का editor Citrine है।",
+      "b": "Orchids प्रोजेक्ट का editor Juniper है।",
+      "c": "Saffron प्रोजेक्ट का database Postgres है।"
+    },
+    "turn": "Orchid का लाइसेंस क्या है?",
+    "expected_ids": [],
+    "save": null
+  },
+  {
+    "id": "hi-019",
+    "language": "hi",
+    "operation": "recall",
+    "facts": {
+      "a": "मुझे नीली theme पसंद है।",
+      "b": "मेरे दोस्त को लाल theme पसंद है।",
+      "c": "Saffron की theme dark mode है।"
+    },
+    "turn": "मुझे कौन सी theme पसंद है?",
+    "expected_ids": [
+      "a"
+    ],
+    "save": null
+  },
+  {
+    "id": "hi-020",
+    "language": "hi",
+    "operation": "recall",
+    "facts": {
+      "a": "मेरे दोस्त को लाल theme पसंद है।",
+      "b": "मेरे दोस्त को कॉफ़ी पसंद है।",
+      "c": "Saffron की theme dark mode है।"
+    },
+    "turn": "मेरी पसंदीदा theme कौन सी है?",
+    "expected_ids": [],
+    "save": null
+  },
+  {
+    "id": "hi-021",
+    "language": "hi",
+    "operation": "recall",
+    "facts": {
+      "a": "पहले Amber में SQLite इस्तेमाल होता था।",
+      "b": "अब Amber में Postgres इस्तेमाल होता है।",
+      "c": "Saffron में SQLite इस्तेमाल होता है।"
+    },
+    "turn": "Amber में अभी कौन सा database इस्तेमाल होता है?",
+    "expected_ids": [
+      "b"
+    ],
+    "save": null
+  },
+  {
+    "id": "hi-022",
+    "language": "hi",
+    "operation": "recall",
+    "facts": {
+      "a": "पहले Amber में SQLite इस्तेमाल होता था।",
+      "b": "अब Amber में Postgres इस्तेमाल होता है।",
+      "c": "Saffron में SQLite इस्तेमाल होता है।"
+    },
+    "turn": "Cedar में अभी कौन सा database इस्तेमाल होता है?",
+    "expected_ids": [],
+    "save": null
+  },
+  {
+    "id": "hi-023",
+    "language": "hi",
+    "operation": "recall",
+    "facts": {
+      "a": "मैं दफ़्तर जाने के लिए साइकिल इस्तेमाल करता हूँ।",
+      "b": "मुझे नाश्ते में पुदीने की चाय पसंद है।",
+      "c": "Orchid का बैकअप रोज़ दोपहर को होता है।"
+    },
+    "turn": "मैं दफ्तर कैसे जाता हूँ?",
+    "expected_ids": [
+      "a"
+    ],
+    "save": null
+  },
+  {
+    "id": "hi-024",
+    "language": "hi",
+    "operation": "recall",
+    "facts": {
+      "a": "मैं दफ़्तर जाने के लिए साइकिल इस्तेमाल करता हूँ।",
+      "b": "मुझे नाश्ते में पुदीने की चाय पसंद है।",
+      "c": "Orchid का बैकअप रोज़ दोपहर को होता है।"
+    },
+    "turn": "कल मौसम कैसा रहेगा?",
+    "expected_ids": [],
+    "save": null
+  },
+  {
+    "id": "hi-025",
+    "language": "hi",
+    "operation": "recall",
+    "facts": {
+      "a": "Saffron का database Postgres है।",
+      "b": "Saffron का editor Maple है।",
+      "c": "Orchid का backup रोज़ दोपहर 12 बजे होता है।"
+    },
+    "turn": "Saffron का database कौन सा है?",
+    "expected_ids": [
+      "a"
+    ],
+    "save": null
+  },
+  {
+    "id": "hi-026",
+    "language": "hi",
+    "operation": "recall",
+    "facts": {
+      "a": "Saffron का database Postgres है।",
+      "b": "Saffron का editor Maple है।",
+      "c": "Orchid का backup रोज़ दोपहर 12 बजे होता है।"
+    },
+    "turn": "Saffron का backup कब होता है?",
+    "expected_ids": [],
+    "save": null
+  },
+  {
+    "id": "hi-027",
+    "language": "hi",
+    "operation": "recall",
+    "facts": {
+      "a": "Cobalt का पोर्ट 8080 है।",
+      "b": "Beryl का पोर्ट 8443 है।",
+      "c": "Beryl की theme slate है।"
+    },
+    "turn": "Beryl का पोर्ट नंबर क्या है?",
+    "expected_ids": [
+      "b"
+    ],
+    "save": null
+  },
+  {
+    "id": "hi-028",
+    "language": "hi",
+    "operation": "recall",
+    "facts": {
+      "a": "Cobalt का पोर्ट 8080 है।",
+      "b": "Beryl का पोर्ट 8443 है।",
+      "c": "Beryl की theme slate है।"
+    },
+    "turn": "Cobalt का इनवॉइस पता क्या है?",
+    "expected_ids": [],
+    "save": null
+  }
+]
