@@ -71,6 +71,13 @@ For a different release, substitute that release's tagged commit full SHA from t
 
 Start a new chat session after installing or updating so the new code loads.
 
+An update preserves existing facts. If you used older versions across projects or
+compressed a chat after asking Hermes to skip a save, review the affected
+workspaces in the [operator console](#operator-console) before resuming automatic
+recall. Set `auto_recall` to `false` in the profile settings during review.
+Forget unintended entries and check the original Hermes memory for mirrored
+copies. Stored facts alone cannot establish which past saves you authorized.
+
 ### Backup
 
 Each profile keeps its own unencrypted database: `~/.hermes/aigentx_memory.db` for the default profile, `~/.hermes/profiles/myprofile/aigentx_memory.db` for a profile named `myprofile`. Back it up with SQLite's online backup (safe while Hermes is running):
@@ -114,7 +121,7 @@ Optional profile file `aigentx-settings.json` next to the database: `{"mode":"sm
 
 An explicit workspace name identifies a project. When Hermes passes its generic `hermes` name or no name, the normalized working directory takes precedence, followed by the optional `project` setting. A blank or whitespace-only `project` counts as unset; existing facts are not moved. A caller sending just `hermes` still uses the shared legacy bucket. With no identity at all, writes are global. Projects can read global facts but can only change their own. Use separate profiles when a client cannot supply a distinct directory or workspace. Project filters are not a security sandbox.
 
-**Hermes 1.1.1 CLI:** A `chat -q` session using the sessions-only gateway can supply just `hermes`, even when `--in` changes the launch directory. If a directory lookup looks empty, run `python dashboard.py --home /path/to/profile scopes`, then `python dashboard.py --home /path/to/profile --workspace hermes health` to check the shared bucket. This selects existing data; it does not move facts or separate projects.
+**Hermes 1.1.1 and 1.1.2 CLI** can pass just `hermes` to a provider during `chat -q`, even when `--in` changes the session directory. Check `aigentx_health` for `scope_warning`. In the shared workspace, queries from different directories can return each other's facts. Use separate profiles for concurrent projects. For sequential use, set a distinct `project` in each profile's settings (for example, `{"project":"Maple"}`) and restart the session. Inspect the legacy bucket with `python dashboard.py --home /path/to/profile --workspace hermes health`. Existing facts stay in their original scope.
 
 To check which built-in store a mirror belongs to, the plugin can read the selected profile's `memories/USER.md` and `memories/MEMORY.md` and compare whole entries. These checks do not edit the files or import unrelated entries. Successful built-in write notifications can still create separate copies in the plugin database.
 
