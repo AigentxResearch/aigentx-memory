@@ -258,10 +258,16 @@ _PASSIVE_REFUSAL_VERB = (
     r"(?:saved|remembered|stored|recorded|retained|memorized|persisted)"
 )
 _PASSIVE_MEMORY_VERB = r"(?:added|put|written|committed|kept)"
-_PASSIVE_STORAGE_TARGET = (
+_EXPLICIT_AI_STORAGE_TARGET = (
     r"(?:(?:your\s+(?:long[- ]term\s+|saved\s+)?|(?:long[- ]term|saved)\s+)memory\b|"
     + _NOTES_SCOPED_TARGET
+    + r")"
+)
+_PASSIVE_STORAGE_TARGET = (
+    r"(?:"
+    + _EXPLICIT_AI_STORAGE_TARGET
     + r"|"
+    r"notes\b|"
     r"memory\b(?!(?:[ \t]+|-)"
     + _RUNTIME_MEMORY_NOUN
     + r"\b))"
@@ -332,9 +338,14 @@ _DENY = re.compile(
     + _PASSIVE_REFUSAL_SUBJECT
     + r"\s+"
     + _PASSIVE_MODAL_NEG
+    + r"(?:"
     + _PASSIVE_REFUSAL_VERB
     + _RETENTION_END
     + r"|"
+    + _PASSIVE_MEMORY_VERB
+    + r"\s+(?:to|in|into)\s+"
+    + _PASSIVE_STORAGE_TARGET
+    + r")|"
     r"\b"
     + _PASSIVE_MODAL_NEG
     + r"(?:"
@@ -342,7 +353,7 @@ _DENY = re.compile(
     + r"|"
     + _PASSIVE_MEMORY_VERB
     + r")\s+(?:to|in|into)\s+"
-    + _PASSIVE_STORAGE_TARGET
+    + _EXPLICIT_AI_STORAGE_TARGET
     + r"|"
     r"\bmemory\s+(?:mein|me|mai|main)\s+(?:(?:add|daal\w*|dal\w*|save|store|rakh\w*|likh\w*)\s+"
     r"(?:mat|mt|na(?:\s+karo|\s+karna|\s+karein)?|nahi|nhi)|"
@@ -409,6 +420,15 @@ _TITLE_COPULA_TAIL = re.compile(
     r"^\s+(?:is|was)\s+(?:a|an|the|my|our|one)\b",
     re.I,
 )
+_MEDIA_TITLE_VERB = re.compile(
+    r"\b(?:listen(?:s|ed|ing)?\s+to|hear(?:s|d|ing)?|play(?:s|ed|ing)?|"
+    r"sing(?:s|ing)?|sang|read(?:s|ing)?|watch(?:es|ed|ing)?|"
+    r"stream(?:s|ed|ing)?|lov(?:e|es|ed|ing)|lik(?:e|es|ed|ing)|"
+    r"enjoy(?:s|ed|ing)?|recommend(?:s|ed|ing)?)\s+$",
+    re.I,
+)
+_OPEN_QUOTES = ('"', "'", "“", "‘", "`", "«", "‹", "「", "『")
+_CLOSE_QUOTES = ('"', "'", "”", "’", "`", "»", "›", "」", "』")
 
 
 def _has_explicit_denial(text: str) -> bool:
@@ -421,11 +441,15 @@ def _has_explicit_denial(text: str) -> bool:
         before = text[: match.start()]
         after = text[match.end() :]
         if (
-            before.rstrip().endswith(('"', "'", "“", "‘", "`"))
-            and after.lstrip().startswith(('"', "'", "”", "’", "`"))
+            before.rstrip().endswith(_OPEN_QUOTES)
+            and after.lstrip().startswith(_CLOSE_QUOTES)
         ):
             continue
+        words = match.group(0).split()
+        is_title_case = all(w[0].isupper() for w in words)
         if _TITLE_INTRO.search(before) or _TITLE_COPULA_TAIL.match(after):
+            continue
+        if is_title_case and _MEDIA_TITLE_VERB.search(before):
             continue
         return True
     return False

@@ -320,6 +320,22 @@ class CaptureConsent(ProviderCase):
                 "Remember that this stays between us is my favorite song.",
                 "This stays between us is my favorite song.",
             ),
+            (
+                "Remember that raw video frames should not be stored in memory.",
+                "Raw video frames should not be stored in memory.",
+            ),
+            (
+                "Remember that large image buffers must not be kept in memory.",
+                "Large image buffers must not be kept in memory.",
+            ),
+            (
+                "Remember my favorite song is «Keep This Between Us».",
+                "My favorite song is «Keep This Between Us».",
+            ),
+            (
+                'Remember I listen to "This Stays Between Us" every morning.',
+                "User listens to This Stays Between Us every morning.",
+            ),
         )
         for route in ("smart_auto", "smart_tool", "smart_mirror", "manual_tool"):
             for i, (turn, payload) in enumerate(allowed_cases, 1):
@@ -339,10 +355,16 @@ class CaptureConsent(ProviderCase):
                             self.assertIn("id", res, f"{route}: {turn}")
                         elif route == "smart_mirror":
                             provider.on_memory_write("add", "memory", payload)
-                        items = json.loads(provider.handle_tool_call("aigentx_list", {"limit": 50}))["results"]
-                        self.assertEqual(len(items), 1, f"{route}: {turn}")
                     finally:
                         provider.shutdown()
+
+                    reopened = ax.plugin.memory_factory()
+                    try:
+                        reopened.initialize("allow", hermes_home=home, agent_workspace="amber", mode=mode)
+                        items = json.loads(reopened.handle_tool_call("aigentx_list", {"limit": 50}))["results"]
+                        self.assertEqual(len(items), 1, f"{route} reopen: {turn}")
+                    finally:
+                        reopened.shutdown()
 
         denied_cases = (
             ("I prefer mint tea, these details should not be saved.", "User prefers mint tea."),
