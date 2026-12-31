@@ -45,7 +45,22 @@ _SECRET_CI_PATTERN = (
     r"(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_\-]{10,}|"
     r"AIza[0-9A-Za-z_\-]{35,}|AKIA[0-9A-Z]{16}|"
     r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprsce]-[A-Za-z0-9\-]{10,}|"
-    r"Bearer(?:\s*[:=]\s*|\s+)[A-Za-z0-9_\-\.=]{10,}|"
+    r"(?<![A-Za-z0-9_])(?:"
+    r"do[po]_v1_[A-Za-z0-9]{20,}|"
+    r"pplx-[A-Za-z0-9]{20,}|"
+    r"xai-[A-Za-z0-9_\-]{20,}|"
+    r"ntn_[A-Za-z0-9]{20,}|"
+    r"pypi-[A-Za-z0-9_\-]{20,}|"
+    r"r8_[A-Za-z0-9]{20,}|"
+    r"(?:mem0|fpk|syt|fal|exa|brv)_[A-Za-z0-9_\-]{16,}|"
+    r"(?:fc|tvly|pk-lf)-[A-Za-z0-9_\-]{16,}|"
+    r"am_[A-Za-z0-9]{16,}|"
+    r"(?<!-)fw[-_](?=[A-Za-z0-9_\-]*[0-9])[A-Za-z0-9_\-]{16,}|"
+    r"bb_liv_[A-Za-z0-9_\-]{16,}|"
+    r"gl(?:agen|soat|ffct|oas|dt|rt|rtr|cbt|ptt|ft|imt|wt)-[A-Za-z0-9_\-.]{12,}|"
+    r"gl(?:c_ey|sa_)[A-Za-z0-9_\-.]{12,}|"
+    r"1//0[A-Za-z0-9_\-]{20,})|"
+    r"Bearer(?:\s*[:=]\s*|\s+)[A-Za-z0-9_\-\.+/=]{10,}|"
     r"Authorization\s*:\s*Basic\s+[A-Za-z0-9+/=]{8,}|"
     r"\bAuthorization\s*:\s*Token\s+\S+|"
     r"\b(?:set-)?cookie\s*:\s*[^\s;]+=\S+|"
@@ -56,6 +71,8 @@ _SECRET_CI_PATTERN = (
 )
 _SECRET_CASE_PATTERN = (
     r"(?:AIza[0-9A-Za-z_\-]{10,}|"
+    r"\bASIA[0-9A-Z]{16}\b|"
+    r"(?<![A-Za-z0-9_])(?:GOCSPX-[A-Za-z0-9_\-]{20,}|gAAAA[A-Za-z0-9_\-=]{20,})|"
     r"\bBasic\s+(?=[A-Za-z0-9+/=]*=)[A-Za-z0-9+/=]{16,}(?<==)|"
     r"\bBasic\s+(?=[A-Za-z0-9+/]*[0-9])(?=[A-Za-z0-9+/]*[A-Z])(?=[A-Za-z0-9+/]*[a-z])[A-Za-z0-9+/=]{16,})"
 )
@@ -574,7 +591,7 @@ _URL_AUTH_END = re.compile(r"[/?#\s]")
 
 
 def _has_url_credential(text: str) -> bool:
-    """Linear-time equivalent of ``\\w+://[^/\\s]+:[^/\\s]+@`` (handles overlaps)."""
+    """Linear-time equivalent of ``\\w+://[^/\\s]*:[^/\\s]+@`` (handles overlaps and empty usernames)."""
     n = len(text)
     pos = 0
     while True:
@@ -587,7 +604,7 @@ def _has_url_credential(text: str) -> bool:
         if idx > 0 and (text[idx - 1].isalnum() or text[idx - 1] == "_"):
             authority = text[start:end]
             at = authority.rfind("@")
-            if at >= 2 and ":" in authority[1 : at - 1]:
+            if at >= 2 and ":" in authority[: at - 1]:
                 return True
         pos = end - 1 if end > start + 1 else start
 
@@ -806,12 +823,26 @@ def _as_json_list(raw: Any) -> List[str]:
     return [str(x) for x in val] if isinstance(val, list) else []
 
 
+_PASS_STATUS_VALUE_RE = re.compile(
+    r"""(?i)(?:"(?:true|false|yes|no|ok|passed|failed)"|'(?:true|false|yes|no|ok|passed|failed)'|(?:true|false|yes|no|ok|passed|failed))(?:[.,;!?)\]}](?=\s|$)|\s|$)"""
+)
+_PASS_STATUS_EXEMPT = r"""(?!(?:"(?:true|false|yes|no|ok|passed|failed)"|'(?:true|false|yes|no|ok|passed|failed)'|(?:true|false|yes|no|ok|passed|failed))(?:[.,;!?)\]}](?=\s|$)|\s|$))"""
+_BENIGN_PASS_STATUS_PREFIXES = frozenset(
+    {
+        "ci", "test", "tests", "build", "lint", "check", "checks", "qa",
+        "e2e", "unit", "integration", "smoke", "sanity", "spec", "suite",
+        "stage", "step", "job", "gate", "verify", "validation", "health",
+        "audit", "scan", "bench", "benchmark", "perf", "coverage", "deploy",
+        "release", "pipeline", "workflow", "action", "pr",
+    }
+)
 _SENSITIVE_FIELD_ASSIGN = (
     r"""\b(?:api[_ -]?key|aws[_ -]?secret[_ -]?access[_ -]?key|signing[_ -]?key|password|passwd|pwd|db[_ -]?pass|secret|client[_ -]?secret|"""
     r"""(?:aws[_ -]?)?(?:secret[_ -]?key|access[_ -]?key[_ -]?id)|(?:master|encryption|ssh)[_ -]?key|"""
     r"""(?:access[_ -]?|refresh[_ -]?|auth[_ -]?|bot[_ -]?|session[_ -]?|bearer[_ -]?|id[_ -]?|csrf[_ -]?)?token|"""
     r"""passphrase|pin|otp|private[_ -]?key)"""
-    r"""\b["']?\s*[:=]\s*\S"""
+    r"""\b["']?\s*[:=]\s*\S|"""
+    r"""\bpass\b["']?\s*[:=]\s*""" + _PASS_STATUS_EXEMPT + r"""\S"""
 )
 _SENSITIVE_FIELD_PREFIX_CI = r"""\b(?:AQ\.|[rs]k_(?:live|test)_|whsec_|hf_|gsk_|glpat-|npm_)[\w.\-]{10,}"""
 _SENSITIVE_FIELD_PREFIX_CASE = r"""\b(?:SG\.|ya29\.)[\w.\-]{10,}"""
@@ -821,17 +852,22 @@ _SENSITIVE_FIELD = re.compile(
 _SENSITIVE_FIELD_ASSIGN_LOWER = re.compile(_lower_regex_pattern(_SENSITIVE_FIELD_ASSIGN))
 _SENSITIVE_FIELD_PREFIX_LOWER = re.compile(_lower_regex_pattern(_SENSITIVE_FIELD_PREFIX_CI))
 _SENSITIVE_FIELD_PREFIX_CASE_RE = re.compile(_SENSITIVE_FIELD_PREFIX_CASE)
-_TOKEN_FIELD_SUFFIX = re.compile(r"""(?i)(?:token|pass)\b["']?\s*[:=]\s*\S""")
+_TOKEN_FIELD_SUFFIX = re.compile(
+    r"""(?i)(?:token|pass|pwd|auth[_ -]?key|secret[_ -]?key|private[_ -]?key|signing[_ -]?key|"""
+    r"""master[_ -]?key|encryption[_ -]?key|ssh[_ -]?key|access[_ -]?key[_ -]?id|pin|otp)\b["']?\s*[:=]\s*\S"""
+)
+_INVISIBLE_FORMAT_RE = re.compile(r"[\u00ad\u034f\u180e\u200b-\u200f\u2060-\u2064\ufeff]")
 
 
 def _has_prefixed_token_field(text: str) -> bool:
-    """Scan prefixed *_token and *_pass assignments without retrying every prefix."""
+    """Scan prefixed sensitive field assignments without retrying every prefix."""
     for match in _TOKEN_FIELD_SUFFIX.finditer(text):
         pos = match.start()
-        if pos < 2 or text[pos - 1] not in "_-":
+        if pos < 2 or text[pos - 1] not in "_-.":
             continue
         i = pos - 1
-        while i >= 0 and text[i] in "_-":
+        valid_prefix = False
+        while i >= 0 and text[i] in "_-.":
             sep_pos = i
             j = sep_pos - 1
             while j >= 0 and text[j].isalnum() and text[j].isascii():
@@ -839,13 +875,38 @@ def _has_prefixed_token_field(text: str) -> bool:
             if j == sep_pos - 1:
                 break
             if j < 0 or not (text[j].isalnum() or text[j] == "_"):
-                return True
+                valid_prefix = True
+                break
             i = j
+        if not valid_prefix:
+            continue
+        if (
+            text[pos : pos + 4].lower() == "pass"
+            and _PASS_STATUS_VALUE_RE.match(text, match.end() - 1)
+        ):
+            # Collect all contiguous prefix segments across _, -, . so
+            # credential compounds like db-ci_pass=true remain fail-closed.
+            segments = []
+            k = pos - 1
+            while k >= 0 and text[k] in "_-.":
+                sep_pos = k
+                m = sep_pos - 1
+                while m >= 0 and text[m].isalnum() and text[m].isascii():
+                    m -= 1
+                if m == sep_pos - 1:
+                    break
+                segments.append(text[m + 1 : sep_pos].lower())
+                k = m
+            if segments and all(seg in _BENIGN_PASS_STATUS_PREFIXES for seg in segments):
+                continue
+        return True
     return False
 
 
 def _contains_secret(text: str) -> bool:
-    normalized = unicodedata.normalize("NFKC", text or "").replace('\\"', '"')
+    normalized = _INVISIBLE_FORMAT_RE.sub(
+        "", unicodedata.normalize("NFKC", text or "")
+    ).replace('\\"', '"')
     # Only complete sentences qualify; never exempt an arbitrary field value.
     if re.fullmatch(
         r"my (?:api key is stored (?:safely|in 1Password vault)|token is expired)[.!]?",
