@@ -658,6 +658,24 @@ def _is_temporary_preference(text):
     return False
 
 
+_NON_AUTHORITATIVE_UPDATE = re.compile(
+    r"\b(?:"
+    r"might\s+(?:prefer|want|like|use|switch|try|change)|"
+    r"i\s+guess|not\s+sure|unsure|we\s+could\s+(?:try|consider|switch|use)|"
+    r"could\s+consider|possibly|probably|suppose|"
+    r"mujhe\s+lagta\s+hai|ho\s+sakta\s+hai|"
+    r"(?:my|a|our|the)\s+(?:friend|teammate|colleague|coworker|boss|manager|"
+    r"brother|sister|roommate|partner)(?:'s|’s)?\s+"
+    r"(?:prefers?|likes?|uses?|wants?|chose|chooses|picked|choice|"
+    r"recommended|suggested|said|says|told|mentioned)|"
+    r"(?:someone|somebody|they|he|she)\s+(?:suggested|recommended|prefers?|likes?|uses?|said)|"
+    r"(?:mere|mera|meri)\s+(?:dost|friend|colleague|teammate)\s+(?:ko|ne|ka|ki)\b"
+    r"[^.!?\n]{0,40}\b(?:pasand|kaha|bola|use\s+karta|prefer)"
+    r")\b",
+    re.I,
+)
+
+
 def _uncertain_capture(text):
     request = _MANUAL_SAVE.match(text) or _LOCAL_REQUEST.match(text)
     if request:
@@ -666,12 +684,17 @@ def _uncertain_capture(text):
         # discard suffixes such as "Only for today" or "Today only".
         text = re.sub(r'(?<=[.!])\s+today I (?:am|feel) [\w -]{1,60}[.!]?$', '', text, flags=re.I)
     text_no_urls = _without_urls(text)
-    return _UNCERTAIN.search(text) or _is_temporary_preference(text_no_urls) or (
-        '?' in text_no_urls
-        and not re.fullmatch(
-            r'(?:(?:hey|please)[, ]+){0,2}(?:can|could) you remember [^?\n]+\?',
-            text_no_urls,
-            re.I,
+    return (
+        _UNCERTAIN.search(text)
+        or _is_temporary_preference(text_no_urls)
+        or _NON_AUTHORITATIVE_UPDATE.search(text_no_urls)
+        or (
+            '?' in text_no_urls
+            and not re.fullmatch(
+                r'(?:(?:hey|please)[, ]+){0,2}(?:can|could) you remember [^?\n]+\?',
+                text_no_urls,
+                re.I,
+            )
         )
     )
 
