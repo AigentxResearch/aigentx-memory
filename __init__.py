@@ -610,6 +610,54 @@ def _without_urls(text):
     return re.sub(r"https?://\S+", punctuation, text)
 
 
+_TEMPORARY_PREFERENCE = re.compile(
+    r"\b(?:"
+    r"tonight|temporarily|for +now|right +now|one[ -]+off|this +time +only|"
+    r"(?:(?:just +)?(?:for|during|in) +(?:this|the +current|one) +"
+    r"(?:answer|reply|response|message|turn|chat|session|conversation|task|demo|call|meeting|week|weekend|day|hour|minute|time|one)|"
+    r"this +(?:answer|reply|response|message|turn|chat|session|conversation|task|demo|week|weekend) +only)"
+    r"(?: +only)?(?=$|[.!?,;:\n]|\s+(?:and|but|so|because|while|instead|please)\b)|"
+    r"(?:for +)?(?:the +)?next +(?:\d+|a|an|one|two|three|few|couple +of)? *"
+    r"(?:minutes?|hours?|days?|weeks?|turns?|messages?|replies)\b|"
+    r"(?:until|till) +(?:tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next +week|the +end +of)\b|"
+    r"filhaa?l\b|abhi +ke +li(?:ye|e)\b|"
+    r"sirf +(?:abhi|aaj|is +(?:baar|chat|task|demo|session|answer|reply) +ke +li(?:ye|e))\b|"
+    r"ek +(?:din|hafte|ghante) +ke +li(?:ye|e)\b|"
+    r"is +(?:chat|task|demo|session|answer|reply|baar) +ke +li(?:ye|e)\b"
+    r")",
+    re.I,
+)
+_DATED_DEADLINE = re.compile(
+    r"\bdeadline\b.*\b(?:\d{4}-\d{2}-\d{2}|"
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+    r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+    r"\s+\d{1,2}(?:,\s*\d{4})?|\d{1,2}\s+"
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+    r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+    r"(?:\s+\d{4})?)\b",
+    re.I,
+)
+
+
+def _is_temporary_preference(text):
+    """Detect one-off or short-lived qualifiers without blocking dated deadlines."""
+    if not text:
+        return False
+    for clause in re.split(r"[.!;\n]+", text):
+        part = clause.strip()
+        if not part:
+            continue
+        if _DATED_DEADLINE.search(part) and not re.search(
+            r"\b(?:prefer|prefers|like|likes|want|wants|keep|reply|replies|format|mode|theme|fonts?|tables?)\b",
+            part,
+            re.I,
+        ):
+            continue
+        if _TEMPORARY_PREFERENCE.search(part):
+            return True
+    return False
+
+
 def _uncertain_capture(text):
     request = _MANUAL_SAVE.match(text) or _LOCAL_REQUEST.match(text)
     if request:
@@ -618,7 +666,7 @@ def _uncertain_capture(text):
         # discard suffixes such as "Only for today" or "Today only".
         text = re.sub(r'(?<=[.!])\s+today I (?:am|feel) [\w -]{1,60}[.!]?$', '', text, flags=re.I)
     text_no_urls = _without_urls(text)
-    return _UNCERTAIN.search(text) or (
+    return _UNCERTAIN.search(text) or _is_temporary_preference(text_no_urls) or (
         '?' in text_no_urls
         and not re.fullmatch(
             r'(?:(?:hey|please)[, ]+){0,2}(?:can|could) you remember [^?\n]+\?',
@@ -1804,7 +1852,12 @@ class AigentxMemoryProvider(MemoryProvider):
         t = (text or "").strip()
         if not t:
             return {"error": "empty_text"}
-        if turn.blocked or self._agent_context != "primary" or _has_explicit_denial(t):
+        if (
+            turn.blocked
+            or self._agent_context != "primary"
+            or _has_explicit_denial(t)
+            or _is_temporary_preference(t)
+        ):
             reason = (
                 "secret_refused"
                 if turn.blocked and turn.blocked_reason == "secret"
